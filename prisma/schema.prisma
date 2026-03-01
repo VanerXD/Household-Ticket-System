@@ -80,6 +80,7 @@ model Ticket {
   recurringTemplateId String?
 
   dueAt               DateTime?
+  submittedAt         DateTime?    // set when employee transitions to needs_review
   closedAt            DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt

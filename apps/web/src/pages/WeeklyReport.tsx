@@ -85,13 +85,13 @@ export function WeeklyReport() {
           </button>
           {showLegend && (
             <div className="px-4 pb-4 border-t pt-4">
-              <p className="text-xs text-gray-500 mb-3">Everyone starts at <span className="font-semibold text-gray-700">100 pts</span> each period. Points are added or removed based on these events:</p>
+              <p className="text-xs text-gray-500 mb-3">Everyone starts at <span className="font-semibold text-gray-700">100 pts</span> each period. Penalties scale with severity — urgent failures cost more.</p>
               <div className="space-y-2">
                 {[
-                  { icon: '❌', label: 'Work rejected (sent back by manager)', pts: '−10 pts', color: 'text-red-600' },
-                  { icon: '⏭️', label: 'Recurring task skipped',              pts: '−5 pts',  color: 'text-red-500' },
-                  { icon: '⏰', label: 'Task submitted late (per day late)',   pts: '−3 pts',  color: 'text-orange-500' },
-                  { icon: '⭐', label: 'Perfect period — no violations at all', pts: '+5 pts', color: 'text-green-600' },
+                  { icon: '❌', label: 'Work rejected (sent back by manager)', pts: '−10 × sev.', color: 'text-red-600' },
+                  { icon: '⏭️', label: 'Recurring task skipped',               pts: '−5 × sev.',  color: 'text-red-500' },
+                  { icon: '⏰', label: 'Task submitted late (per day)',          pts: '−3 × sev.',  color: 'text-orange-500' },
+                  { icon: '⭐', label: 'Perfect period — no violations at all',  pts: '+5 pts',     color: 'text-green-600' },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between text-sm">
                     <span className="flex items-center gap-2 text-gray-600">
@@ -102,7 +102,10 @@ export function WeeklyReport() {
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-gray-400 mt-3">Deadlines: Urgent = 2 hrs · Fix Today = 8 hrs · Minor = 48 hrs</p>
+              <div className="mt-3 text-xs text-gray-400 space-y-1">
+                <p>Severity multipliers: Minor = 1× · Fix Today = 2× · Urgent = 4×</p>
+                <p>Deadlines: Urgent = 2 hrs · Fix Today = 8 hrs · Minor = 48 hrs</p>
+              </div>
             </div>
           )}
         </div>
@@ -258,8 +261,11 @@ export function WeeklyReport() {
                       <p className="text-sm text-gray-600">
                         <span className="font-semibold text-red-600">{data.trends.mostPenalized.user.name}</span>
                         {' '}incurred <span className="font-semibold">−{data.trends.mostPenalized.totalPenalty} pts</span> this week
-                        ({data.trends.mostPenalized.rejected} rejection{data.trends.mostPenalized.rejected !== 1 ? 's' : ''},
-                        {' '}{data.trends.mostPenalized.skipped} skip{data.trends.mostPenalized.skipped !== 1 ? 's' : ''}).
+                        {' '}({[
+                          data.trends.mostPenalized.rejected > 0 && `${data.trends.mostPenalized.rejected} rejection${data.trends.mostPenalized.rejected !== 1 ? 's' : ''} (−${data.trends.mostPenalized.qualityPenalty})`,
+                          data.trends.mostPenalized.skipped  > 0 && `${data.trends.mostPenalized.skipped} skip${data.trends.mostPenalized.skipped !== 1 ? 's' : ''} (−${data.trends.mostPenalized.consistencyPenalty})`,
+                          data.trends.mostPenalized.daysLate > 0 && `${data.trends.mostPenalized.daysLate} late day${data.trends.mostPenalized.daysLate !== 1 ? 's' : ''} (−${data.trends.mostPenalized.latePenalty})`,
+                        ].filter(Boolean).join(', ')}).
                       </p>
                     </div>
                   </div>

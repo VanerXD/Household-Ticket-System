@@ -1,11 +1,16 @@
-// Scoring Engine — Simplified
+// Scoring Engine
 // Pure function — no framework imports.
 // Rules (plain English):
 //   Base score: 100 pts
-//   Each rejection (work sent back): −10 pts
-//   Each skipped recurring task:     −5 pts
-//   Each day late per task:          −3 pts
-//   Perfect period bonus:            +5 pts (if at least 1 ticket and no violations)
+//   Each rejection:    −10 pts × severity multiplier
+//   Each skipped recurring task: −5 pts × severity multiplier
+//   Each day late per task:      −3 pts × severity multiplier
+//   Perfect period bonus:        +5 pts (if at least 1 ticket and no violations)
+//
+// Severity multipliers (from spec):
+//   minor:               1×
+//   needs_fix_today:     2×
+//   immediate_interrupt: 4×
 
 export type Severity = 'minor' | 'needs_fix_today' | 'immediate_interrupt';
 export type TicketStatus = 'open' | 'in_progress' | 'needs_review' | 'closed' | 'skipped';
@@ -50,6 +55,13 @@ const DEADLINE_MS: Record<Severity, number> = {
   minor:               48 * 60 * 60 * 1000,  // 48 hours
 };
 
+// Severity multipliers — more severe = heavier penalty
+const SEVERITY_MULT: Record<Severity, number> = {
+  minor:               1,
+  needs_fix_today:     2,
+  immediate_interrupt: 4,
+};
+
 export interface ScoringInput {
   tickets: TicketHistory[];
   period: Period;
@@ -60,24 +72,29 @@ export interface ScoringInput {
 }
 
 /**
- * Compute a simple, transparent score for a user in a period.
+ * Compute a score for a user in a period.
+ * Penalties are weighted by severity so more urgent failures cost more.
  * Pure function — no side effects.
  */
 export function computeScore(input: ScoringInput): ScoreBreakdown {
   const { tickets } = input;
 
-  // Quality: flat -10 per rejection (no severity multiplier)
-  const rejections = tickets.reduce(
-    (sum, t) => sum + t.events.filter((e) => e === 'rejection').length,
-    0
-  );
-  const quality = rejections > 0 ? -(rejections * 10) : 0;
+  // Quality: -10 per rejection × severity multiplier
+  const qualityLoss = tickets.reduce((sum, t) => {
+    const count = t.events.filter((e) => e === 'rejection').length;
+    return sum + count * 10 * SEVERITY_MULT[t.severity];
+  }, 0);
+  const quality = qualityLoss > 0 ? -qualityLoss : 0;
 
-  // Consistency: -5 per skipped recurring task
-  const skips = tickets.filter((t) => t.isRecurring && t.wasSkipped).length;
-  const consistency = skips > 0 ? -(skips * 5) : 0;
+  // Consistency: -5 per skipped recurring task × severity multiplier
+  const consistencyLoss = tickets.reduce((sum, t) => {
+    if (!t.isRecurring || !t.wasSkipped) return sum;
+    return sum + 5 * SEVERITY_MULT[t.severity];
+  }, 0);
+  const consistency = consistencyLoss > 0 ? -consistencyLoss : 0;
 
-  // Speed: -3 per calendar day over the severity deadline (summed across all tasks)
+  // Speed: -3 per calendar day over the severity deadline × severity multiplier
+  let totalLatePenalty = 0;
   let totalDaysLate = 0;
   for (const ticket of tickets) {
     if (!ticket.submittedAt) continue;
@@ -86,15 +103,16 @@ export function computeScore(input: ScoringInput): ScoreBreakdown {
     if (elapsed > deadline) {
       const daysLate = Math.ceil((elapsed - deadline) / (24 * 60 * 60 * 1000));
       totalDaysLate += daysLate;
+      totalLatePenalty += daysLate * 3 * SEVERITY_MULT[ticket.severity];
     }
   }
-  const speed = totalDaysLate > 0 ? -(totalDaysLate * 3) : 0;
+  const speed = totalLatePenalty > 0 ? -totalLatePenalty : 0;
 
   // Bonus: +5 if there was work to do and zero violations this period
   const perfect =
     tickets.length > 0 &&
-    rejections === 0 &&
-    skips === 0 &&
+    quality === 0 &&
+    consistency === 0 &&
     totalDaysLate === 0;
   const volume = perfect ? 5 : 0;
 

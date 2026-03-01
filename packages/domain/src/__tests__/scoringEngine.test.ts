@@ -14,7 +14,7 @@ function makeTicket(overrides: Partial<TicketHistory> = {}): TicketHistory {
     isRecurring: false,
     isInspection: false,
     openedAt:    new Date('2024-01-10T08:00:00Z'),
-    submittedAt: new Date('2024-01-10T10:00:00Z'), // 2h, well within 48h
+    submittedAt: new Date('2024-01-10T10:00:00Z'), // 2h, well within 48h minor deadline
     events: ['completed'],
     wasSkipped: false,
     ...overrides,
@@ -31,7 +31,7 @@ function makeInput(overrides: Partial<ScoringInput> = {}): ScoringInput {
   };
 }
 
-describe('scoringEngine (simplified)', () => {
+describe('scoringEngine (severity-weighted)', () => {
 
   // ─── No tickets ─────────────────────────────────────────────────────────────
 
@@ -52,70 +52,94 @@ describe('scoringEngine (simplified)', () => {
 
   // ─── Quality (rejections) ────────────────────────────────────────────────────
 
-  describe('quality — rejection penalties', () => {
-    it('one rejection → quality = -10, total = 90', () => {
-      const ticket = makeTicket({ events: ['rejection'] });
+  describe('quality — rejection penalties with severity multipliers', () => {
+    it('one minor rejection → quality = -10 (1×), total = 90', () => {
+      const ticket = makeTicket({ severity: 'minor', events: ['rejection'] });
       const result = computeScore(makeInput({ tickets: [ticket] }));
       expect(result.quality).toBe(-10);
       expect(result.total).toBe(90);
     });
 
-    it('two rejections → quality = -20, total = 80', () => {
+    it('one needs_fix_today rejection → quality = -20 (2×), total = 80', () => {
+      const ticket = makeTicket({ severity: 'needs_fix_today', events: ['rejection'] });
+      const result = computeScore(makeInput({ tickets: [ticket] }));
+      expect(result.quality).toBe(-20);
+      expect(result.total).toBe(80);
+    });
+
+    it('one immediate_interrupt rejection → quality = -40 (4×), total = 60', () => {
+      const ticket = makeTicket({ severity: 'immediate_interrupt', events: ['rejection'] });
+      const result = computeScore(makeInput({ tickets: [ticket] }));
+      expect(result.quality).toBe(-40);
+      expect(result.total).toBe(60);
+    });
+
+    it('two minor rejections → quality = -20', () => {
       const tickets = [
-        makeTicket({ id: 't1', events: ['rejection'] }),
-        makeTicket({ id: 't2', events: ['rejection'] }),
+        makeTicket({ id: 't1', severity: 'minor', events: ['rejection'] }),
+        makeTicket({ id: 't2', severity: 'minor', events: ['rejection'] }),
       ];
       const result = computeScore(makeInput({ tickets }));
       expect(result.quality).toBe(-20);
       expect(result.total).toBe(80);
     });
 
-    it('rejection applies same penalty regardless of severity', () => {
-      const minor     = makeTicket({ id: 't1', severity: 'minor',               events: ['rejection'] });
-      const urgent    = makeTicket({ id: 't2', severity: 'needs_fix_today',     events: ['rejection'] });
-      const interrupt = makeTicket({ id: 't3', severity: 'immediate_interrupt', events: ['rejection'] });
+    it('mixed severity rejections are summed correctly', () => {
+      const minor     = makeTicket({ id: 't1', severity: 'minor',               events: ['rejection'] }); // -10
+      const urgent    = makeTicket({ id: 't2', severity: 'needs_fix_today',     events: ['rejection'] }); // -20
+      const interrupt = makeTicket({ id: 't3', severity: 'immediate_interrupt', events: ['rejection'] }); // -40
       const result = computeScore(makeInput({ tickets: [minor, urgent, interrupt] }));
-      // Three rejections: 3 × -10 = -30
-      expect(result.quality).toBe(-30);
+      expect(result.quality).toBe(-70); // -10 -20 -40
     });
 
-    it('failed_inspection does NOT affect score in simplified model', () => {
+    it('failed_inspection does NOT affect score (not a rejection event)', () => {
       const ticket = makeTicket({ events: ['failed_inspection'] });
       const result = computeScore(makeInput({ tickets: [ticket] }));
-      expect(result.quality).toBe(0); // no rejection, no penalty
+      expect(result.quality).toBe(0);
     });
 
-    it('quality can go deep negative with many rejections', () => {
+    it('quality can go deeply negative with many rejections', () => {
       const tickets = Array.from({ length: 5 }, (_, i) =>
-        makeTicket({ id: `t${i}`, events: ['rejection', 'rejection'] })
+        makeTicket({ id: `t${i}`, severity: 'minor', events: ['rejection', 'rejection'] })
       );
       const result = computeScore(makeInput({ tickets }));
-      // 10 rejections: -100
-      expect(result.quality).toBe(-100);
+      expect(result.quality).toBe(-100); // 10 × -10 = -100
       expect(result.total).toBe(0);
     });
   });
 
   // ─── Consistency (skips) ─────────────────────────────────────────────────────
 
-  describe('consistency — skip penalties', () => {
+  describe('consistency — skip penalties with severity multipliers', () => {
     it('no skipped recurring tasks → consistency = 0', () => {
       const ticket = makeTicket({ isRecurring: true, wasSkipped: false });
       const result = computeScore(makeInput({ tickets: [ticket] }));
       expect(result.consistency).toBe(0);
     });
 
-    it('one skipped recurring task → consistency = -5', () => {
-      const ticket = makeTicket({ isRecurring: true, wasSkipped: true });
+    it('one minor skipped recurring → consistency = -5 (1×)', () => {
+      const ticket = makeTicket({ severity: 'minor', isRecurring: true, wasSkipped: true });
       const result = computeScore(makeInput({ tickets: [ticket] }));
       expect(result.consistency).toBe(-5);
       expect(result.total).toBe(95);
     });
 
-    it('two skipped recurring tasks → consistency = -10', () => {
+    it('one needs_fix_today skipped recurring → consistency = -10 (2×)', () => {
+      const ticket = makeTicket({ severity: 'needs_fix_today', isRecurring: true, wasSkipped: true });
+      const result = computeScore(makeInput({ tickets: [ticket] }));
+      expect(result.consistency).toBe(-10);
+    });
+
+    it('one immediate_interrupt skipped recurring → consistency = -20 (4×)', () => {
+      const ticket = makeTicket({ severity: 'immediate_interrupt', isRecurring: true, wasSkipped: true });
+      const result = computeScore(makeInput({ tickets: [ticket] }));
+      expect(result.consistency).toBe(-20);
+    });
+
+    it('two minor skipped recurring tasks → consistency = -10', () => {
       const tickets = [
-        makeTicket({ id: 't1', isRecurring: true, wasSkipped: true }),
-        makeTicket({ id: 't2', isRecurring: true, wasSkipped: true }),
+        makeTicket({ id: 't1', severity: 'minor', isRecurring: true, wasSkipped: true }),
+        makeTicket({ id: 't2', severity: 'minor', isRecurring: true, wasSkipped: true }),
       ];
       const result = computeScore(makeInput({ tickets }));
       expect(result.consistency).toBe(-10);
@@ -130,7 +154,7 @@ describe('scoringEngine (simplified)', () => {
 
   // ─── Speed (lateness) ────────────────────────────────────────────────────────
 
-  describe('speed — lateness penalties', () => {
+  describe('speed — lateness penalties with severity multipliers', () => {
     it('submitted within deadline → speed = 0 (no penalty)', () => {
       const ticket = makeTicket({
         severity: 'minor',
@@ -141,7 +165,7 @@ describe('scoringEngine (simplified)', () => {
       expect(result.speed).toBe(0);
     });
 
-    it('minor ticket 1 day late → speed = -3', () => {
+    it('minor ticket 1 day late → speed = -3 (1×)', () => {
       const ticket = makeTicket({
         severity: 'minor',
         openedAt:    new Date('2024-01-10T08:00:00Z'),
@@ -150,6 +174,26 @@ describe('scoringEngine (simplified)', () => {
       const result = computeScore(makeInput({ tickets: [ticket] }));
       expect(result.speed).toBe(-3);
       expect(result.total).toBe(97);
+    });
+
+    it('needs_fix_today ticket 1 day late → speed = -6 (2×)', () => {
+      const ticket = makeTicket({
+        severity: 'needs_fix_today',
+        openedAt:    new Date('2024-01-10T08:00:00Z'),
+        submittedAt: new Date('2024-01-11T16:00:00Z'), // 32h = 8h + 24h = 1 day late
+      });
+      const result = computeScore(makeInput({ tickets: [ticket] }));
+      expect(result.speed).toBe(-6);
+    });
+
+    it('immediate_interrupt 1 day late → speed = -12 (4×)', () => {
+      const ticket = makeTicket({
+        severity: 'immediate_interrupt',
+        openedAt:    new Date('2024-01-10T08:00:00Z'),
+        submittedAt: new Date('2024-01-11T10:00:00Z'), // 26h = 2h + 24h = 1 day late
+      });
+      const result = computeScore(makeInput({ tickets: [ticket] }));
+      expect(result.speed).toBe(-12);
     });
 
     it('minor ticket 3 days late → speed = -9', () => {
@@ -162,21 +206,11 @@ describe('scoringEngine (simplified)', () => {
       expect(result.speed).toBe(-9);
     });
 
-    it('immediate_interrupt submitted 1 day after 2h deadline → speed = -3', () => {
-      const ticket = makeTicket({
-        severity: 'immediate_interrupt',
-        openedAt:    new Date('2024-01-10T08:00:00Z'),
-        submittedAt: new Date('2024-01-11T10:00:00Z'), // 26h = 2h + 24h = 1 day late
-      });
-      const result = computeScore(makeInput({ tickets: [ticket] }));
-      expect(result.speed).toBe(-3);
-    });
-
-    it('two late tickets → speed penalties are summed', () => {
+    it('two late minor tickets → speed penalties are summed', () => {
       const t1 = makeTicket({ id: 't1', severity: 'minor', openedAt: new Date('2024-01-10T08:00:00Z'), submittedAt: new Date('2024-01-13T08:00:00Z') }); // 1 day late
       const t2 = makeTicket({ id: 't2', severity: 'minor', openedAt: new Date('2024-01-10T08:00:00Z'), submittedAt: new Date('2024-01-14T08:00:00Z') }); // 2 days late
       const result = computeScore(makeInput({ tickets: [t1, t2] }));
-      expect(result.speed).toBe(-9); // (1+2) days * 3 = -9
+      expect(result.speed).toBe(-9); // (1+2) days × 3 × 1 = -9
     });
 
     it('not yet submitted → no speed penalty', () => {
@@ -227,18 +261,27 @@ describe('scoringEngine (simplified)', () => {
   // ─── Combined scenarios ──────────────────────────────────────────────────────
 
   describe('combined scenarios', () => {
-    it('1 rejection + 1 skip: total = 100 - 10 - 5 = 85', () => {
+    it('1 minor rejection + 1 minor skip: total = 100 - 10 - 5 = 85', () => {
       const tickets = [
-        makeTicket({ id: 't1', events: ['rejection'] }),
-        makeTicket({ id: 't2', isRecurring: true, wasSkipped: true }),
+        makeTicket({ id: 't1', severity: 'minor', events: ['rejection'] }),
+        makeTicket({ id: 't2', severity: 'minor', isRecurring: true, wasSkipped: true }),
       ];
       const result = computeScore(makeInput({ tickets }));
       expect(result.total).toBe(85);
     });
 
+    it('urgent rejection + interrupt skip → -20 + -20 = total 60', () => {
+      const tickets = [
+        makeTicket({ id: 't1', severity: 'needs_fix_today',     events: ['rejection'] }), // -20
+        makeTicket({ id: 't2', severity: 'immediate_interrupt', isRecurring: true, wasSkipped: true }), // -20
+      ];
+      const result = computeScore(makeInput({ tickets }));
+      expect(result.total).toBe(60);
+    });
+
     it('score can go negative with many violations', () => {
       const tickets = Array.from({ length: 15 }, (_, i) =>
-        makeTicket({ id: `t${i}`, events: ['rejection'] })
+        makeTicket({ id: `t${i}`, severity: 'minor', events: ['rejection'] })
       );
       const result = computeScore(makeInput({ tickets }));
       expect(result.total).toBe(100 - 15 * 10); // -50

@@ -46,15 +46,19 @@ router.get(
       select: { id: true, name: true, specialty: true },
     });
 
+    // Severity multipliers — matches scoringEngine.ts
+    const SEVERITY_MULT: Record<string, number> = {
+      minor: 1, needs_fix_today: 2, immediate_interrupt: 4,
+    };
+
     const employeeStats = await Promise.all(
       employees.map(async (emp) => {
         const empFilter = { ...periodFilter, assignedUserId: emp.id };
 
-        const [empOpen, empClosed, empSkipped, rejectedLogs, closedTickets] = await Promise.all([
+        const [empOpen, empClosed, rejectedLogs, skippedTickets, submittedTickets] = await Promise.all([
           prisma.ticket.count({ where: { ...empFilter, status: 'open' } }),
           prisma.ticket.count({ where: { ...empFilter, status: 'closed' } }),
-          prisma.ticket.count({ where: { ...empFilter, status: 'skipped' } }),
-          // Rejections: needs_review → in_progress transitions
+          // Rejections with ticket severity for weighted penalties
           prisma.ticketAuditLog.findMany({
             where: {
               fromStatus: 'needs_review',
@@ -62,39 +66,53 @@ router.get(
               createdAt: { gte: weekStart, lt: weekEnd },
               ticket: { assignedUserId: emp.id },
             },
+            select: { ticket: { select: { severity: true } } },
           }),
-          // Closed tickets in this period for late-day calculation
+          // Skipped tickets with severity
+          prisma.ticket.findMany({
+            where: { ...empFilter, status: 'skipped' },
+            select: { severity: true },
+          }),
+          // Tickets submitted (needs_review) this period — used for lateness, not closedAt
           prisma.ticket.findMany({
             where: {
               assignedUserId: emp.id,
-              status: 'closed',
-              closedAt: { gte: weekStart, lt: weekEnd },
+              submittedAt: { gte: weekStart, lt: weekEnd },
             },
-            select: { severity: true, createdAt: true, closedAt: true, dueAt: true },
+            select: { severity: true, createdAt: true, dueAt: true, submittedAt: true },
           }),
         ]);
 
-        // Late-day penalty: −3 per calendar day past the effective deadline
-        // Uses explicit dueAt if set, otherwise the severity-based deadline
+        // Severity-weighted penalty: −10 × multiplier per rejection
+        const qualityPenalty = rejectedLogs.reduce(
+          (sum, log) => sum + 10 * (SEVERITY_MULT[log.ticket.severity] ?? 1), 0
+        );
+
+        // Severity-weighted penalty: −5 × multiplier per skipped recurring task
+        const consistencyPenalty = skippedTickets.reduce(
+          (sum, t) => sum + 5 * (SEVERITY_MULT[t.severity] ?? 1), 0
+        );
+
+        // Severity-weighted lateness: −3 × multiplier per day late at submission time
         let daysLate = 0;
-        for (const ticket of closedTickets) {
-          if (!ticket.closedAt) continue;
+        let latePenalty = 0;
+        for (const ticket of submittedTickets) {
+          if (!ticket.submittedAt) continue;
           const effectiveDeadline = ticket.dueAt
             ? ticket.dueAt.getTime()
             : ticket.createdAt.getTime() + (DEADLINE_MS[ticket.severity] ?? DEADLINE_MS.minor);
-          const elapsed = ticket.closedAt.getTime();
+          const elapsed = ticket.submittedAt.getTime();
           if (elapsed > effectiveDeadline) {
-            daysLate += Math.ceil((elapsed - effectiveDeadline) / (24 * 60 * 60 * 1000));
+            const days = Math.ceil((elapsed - effectiveDeadline) / (24 * 60 * 60 * 1000));
+            daysLate   += days;
+            latePenalty += days * 3 * (SEVERITY_MULT[ticket.severity] ?? 1);
           }
         }
 
-        // New simple penalties (matching scoringEngine.ts)
-        const qualityPenalty     = rejectedLogs.length * 10;  // −10 per rejection
-        const consistencyPenalty = empSkipped * 5;            // −5 per skip
-        const latePenalty        = daysLate * 3;              // −3 per late day
-        const totalPenalty       = qualityPenalty + consistencyPenalty + latePenalty;
+        const totalPenalty = qualityPenalty + consistencyPenalty + latePenalty;
 
         // Perfect-period bonus: +5 if work was done and zero violations
+        const empSkipped = skippedTickets.length;
         const hasWork   = empClosed > 0 || empOpen > 0 || empSkipped > 0;
         const isPerfect = hasWork && totalPenalty === 0;
         const bonus     = isPerfect ? 5 : 0;
@@ -111,7 +129,6 @@ router.get(
           latePenalty,
           totalPenalty,
           bonus,
-          // Net score impact this period (positive = gained pts, negative = lost pts)
           scoreImpact: bonus - totalPenalty,
         };
       })

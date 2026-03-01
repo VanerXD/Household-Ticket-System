@@ -183,6 +183,7 @@ export async function transitionTicket(input: TransitionTicketInput): Promise<Ti
     where: { id: ticketId },
     data: {
       status: toStatus,
+      submittedAt: toStatus === 'needs_review' ? new Date() : undefined,
       closedAt: toStatus === 'closed' ? new Date() : undefined,
     },
   });

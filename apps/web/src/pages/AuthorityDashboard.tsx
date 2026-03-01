@@ -4,6 +4,25 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { useTickets, useTransitionTicket, useCreateTicket, useDeleteTicket, type Ticket } from '../hooks/useTickets';
 import { formatTimeRemaining, formatDate } from '../lib/time';
+
+/** Shows how early or late the employee submitted relative to the due date. */
+function SubmissionTiming({ dueAt, submittedAt }: { dueAt: string; submittedAt: string }) {
+  const due = new Date(dueAt).getTime();
+  const sub = new Date(submittedAt).getTime();
+  const diffMs = sub - due;
+
+  if (diffMs <= 0) {
+    const earlyMs = Math.abs(diffMs);
+    const h = Math.floor(earlyMs / 3_600_000);
+    const m = Math.floor((earlyMs % 3_600_000) / 60_000);
+    const text = h > 0 ? `${h}h ${m}m early` : `${m}m early`;
+    return <span className="text-green-600">{text}</span>;
+  }
+  const h = Math.floor(diffMs / 3_600_000);
+  const d = Math.floor(h / 24);
+  const text = d > 0 ? `${d}d ${h % 24}h overdue` : `${h}h overdue`;
+  return <span className="text-red-600">{text}</span>;
+}
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
 import { useAllScores } from '../hooks/useScore';
@@ -223,9 +242,13 @@ export function AuthorityDashboard() {
                           {ticket.dueAt ? (
                             <>
                               <div className="text-gray-500">{formatDate(ticket.dueAt)}</div>
-                              <div className={formatTimeRemaining(ticket.dueAt).color}>
-                                {formatTimeRemaining(ticket.dueAt).text}
-                              </div>
+                              {ticket.submittedAt ? (
+                                <SubmissionTiming dueAt={ticket.dueAt} submittedAt={ticket.submittedAt} />
+                              ) : (
+                                <div className={formatTimeRemaining(ticket.dueAt).color}>
+                                  {formatTimeRemaining(ticket.dueAt).text}
+                                </div>
+                              )}
                             </>
                           ) : <span className="text-gray-300">—</span>}
                         </td>
@@ -566,9 +589,22 @@ export function AuthorityDashboard() {
                 {selectedTicket.dueAt && (
                   <div>
                     <p className="text-xs text-gray-400">Deadline</p>
-                    <p className={`font-medium ${formatTimeRemaining(selectedTicket.dueAt).color}`}>
-                      {formatDate(selectedTicket.dueAt)} · {formatTimeRemaining(selectedTicket.dueAt).text}
-                    </p>
+                    <p className="font-medium text-gray-800">{formatDate(selectedTicket.dueAt)}</p>
+                    {selectedTicket.submittedAt ? (
+                      <p className="text-xs mt-0.5">
+                        Submitted: <SubmissionTiming dueAt={selectedTicket.dueAt} submittedAt={selectedTicket.submittedAt} />
+                      </p>
+                    ) : (
+                      <p className={`text-xs mt-0.5 ${formatTimeRemaining(selectedTicket.dueAt).color}`}>
+                        {formatTimeRemaining(selectedTicket.dueAt).text}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {selectedTicket.submittedAt && !selectedTicket.dueAt && (
+                  <div>
+                    <p className="text-xs text-gray-400">Submitted</p>
+                    <p className="font-medium text-gray-800">{formatDate(selectedTicket.submittedAt)}</p>
                   </div>
                 )}
                 {selectedTicket.closedAt && (

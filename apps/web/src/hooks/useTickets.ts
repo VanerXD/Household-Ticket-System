@@ -18,6 +18,7 @@ export interface Ticket {
   recurringTemplate?: { frequency: string } | null;
   createdAt: string;
   dueAt?: string;
+  submittedAt?: string;
 }
 
 export function useTickets(filters?: { status?: string; assignedUserId?: string; area?: string }) {
