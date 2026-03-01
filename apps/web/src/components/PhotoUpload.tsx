@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import client from '../api/client';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 
 export function PhotoUpload({ ticketId, photoType, onUploaded }: Props) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,6 +29,7 @@ export function PhotoUpload({ ticketId, photoType, onUploaded }: Props) {
 
     try {
       const res = await client.post('/photos/upload', formData);
+      qc.invalidateQueries({ queryKey: ['tickets'] });
       onUploaded?.(res.data.data.photo.url);
     } catch (err: unknown) {
       const axiosMsg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;

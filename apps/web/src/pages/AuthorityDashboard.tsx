@@ -78,6 +78,7 @@ export function AuthorityDashboard() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const employees = scoreSummaries as Employee[];
 
@@ -247,12 +248,29 @@ export function AuthorityDashboard() {
                               </>
                             )}
                             {user?.role === 'mother' && (
-                              <button
-                                onClick={() => { if (confirm('Delete this ticket permanently?')) deleteTicket.mutate(ticket.id); }}
-                                className="text-xs bg-gray-800 text-white px-2 py-1 rounded hover:bg-red-700"
-                              >
-                                🗑 Delete
-                              </button>
+                              deletingId === ticket.id ? (
+                                <div className="flex gap-1">
+                                  <button
+                                    onClick={() => deleteTicket.mutate(ticket.id, { onSuccess: () => setDeletingId(null) })}
+                                    className="text-xs bg-red-600 text-white px-2 py-1 rounded"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    onClick={() => setDeletingId(null)}
+                                    className="text-xs bg-gray-200 text-gray-700 px-2 py-1 rounded"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => setDeletingId(ticket.id)}
+                                  className="text-xs bg-gray-800 text-white px-2 py-1 rounded hover:bg-red-700"
+                                >
+                                  🗑 Delete
+                                </button>
+                              )
                             )}
                           </div>
                         </td>
@@ -602,12 +620,29 @@ export function AuthorityDashboard() {
                     </>
                   )}
                   {user?.role === 'mother' && (
-                    <button
-                      onClick={() => { if (confirm('Delete this ticket permanently?')) { deleteTicket.mutate(selectedTicket.id); setSelectedTicket(null); } }}
-                      className="px-4 bg-gray-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
-                    >
-                      🗑 Delete
-                    </button>
+                    deletingId === selectedTicket.id ? (
+                      <>
+                        <button
+                          onClick={() => deleteTicket.mutate(selectedTicket.id, { onSuccess: () => { setDeletingId(null); setSelectedTicket(null); } })}
+                          className="px-4 bg-red-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          onClick={() => setDeletingId(null)}
+                          className="px-4 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => setDeletingId(selectedTicket.id)}
+                        className="px-4 bg-gray-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
+                      >
+                        🗑 Delete
+                      </button>
+                    )
                   )}
                 </div>
               )}

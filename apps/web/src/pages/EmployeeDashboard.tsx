@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets } from '../hooks/useTickets';
+import { useTickets, useTransitionTicket } from '../hooks/useTickets';
 import { useScore } from '../hooks/useScore';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
 import { InterruptAlert } from '../components/InterruptAlert';
 import { PhotoUpload } from '../components/PhotoUpload';
-import { useTransitionTicket } from '../hooks/useTickets';
 import type { Ticket } from '../hooks/useTickets';
 import { formatTimeRemaining, formatDate } from '../lib/time';
 
@@ -35,8 +34,12 @@ function ScoreGauge({ score }: { score: number }) {
   );
 }
 
-function TicketCard({ ticket, onTransition }: { ticket: Ticket; onTransition: (id: string, status: string) => void }) {
+function TicketCard({ ticket }: { ticket: Ticket }) {
   const { t } = useTranslation();
+  const transition = useTransitionTicket();
+  const [locallyUploaded, setLocallyUploaded] = useState<string[]>([]);
+  const [transitionError, setTransitionError] = useState<string | null>(null);
+
   const icon = AREA_ICONS[ticket.area?.toLowerCase()] ?? AREA_ICONS.default;
 
   const severityStrip: Record<string, string> = {
@@ -44,6 +47,26 @@ function TicketCard({ ticket, onTransition }: { ticket: Ticket; onTransition: (i
     needs_fix_today: 'border-l-4 border-yellow-400',
     immediate_interrupt: 'border-l-4 border-red-500',
   };
+
+  // Combine server-side photos with locally tracked uploads for immediate feedback
+  const uploadedTypes = [
+    ...ticket.photos.map((p) => p.photoType),
+    ...locallyUploaded,
+  ];
+  const hasBefore = uploadedTypes.includes('before');
+  const hasAfter = uploadedTypes.includes('after');
+  const hasCompletion = uploadedTypes.includes('completion');
+  const canSubmit = ticket.isInspection ? hasBefore && hasAfter : hasCompletion;
+
+  function handleTransition(status: string) {
+    setTransitionError(null);
+    transition.mutate({ id: ticket.id, status }, {
+      onError: (err: unknown) => {
+        const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+        setTransitionError(typeof msg === 'string' ? msg : 'Failed to update. Try again.');
+      },
+    });
+  }
 
   return (
     <div className={`bg-white rounded-xl shadow-sm p-4 ${severityStrip[ticket.severity] ?? ''}`}>
@@ -70,25 +93,60 @@ function TicketCard({ ticket, onTransition }: { ticket: Ticket; onTransition: (i
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 space-y-2">
         {ticket.status === 'open' && (
           <button
-            onClick={() => onTransition(ticket.id, 'in_progress')}
-            className="flex-1 bg-blue-600 text-white py-2 px-3 rounded-lg text-sm font-medium"
+            onClick={() => handleTransition('in_progress')}
+            disabled={transition.isPending}
+            className="w-full bg-blue-600 text-white py-2 px-3 rounded-lg text-sm font-medium disabled:opacity-50"
           >
             {t('ticket.startTask')}
           </button>
         )}
+
         {ticket.status === 'in_progress' && (
           <>
-            <PhotoUpload ticketId={ticket.id} photoType="completion" />
+            {/* Photo upload section */}
+            <div className="space-y-1.5 pt-1">
+              {ticket.isInspection ? (
+                <>
+                  {hasBefore
+                    ? <p className="text-xs text-green-600 font-medium">✓ Before photo added</p>
+                    : <PhotoUpload ticketId={ticket.id} photoType="before" onUploaded={() => setLocallyUploaded((p) => [...p, 'before'])} />
+                  }
+                  {hasAfter
+                    ? <p className="text-xs text-green-600 font-medium">✓ After photo added</p>
+                    : <PhotoUpload ticketId={ticket.id} photoType="after" onUploaded={() => setLocallyUploaded((p) => [...p, 'after'])} />
+                  }
+                </>
+              ) : (
+                hasCompletion
+                  ? <p className="text-xs text-green-600 font-medium">✓ Photo added</p>
+                  : <PhotoUpload ticketId={ticket.id} photoType="completion" onUploaded={() => setLocallyUploaded((p) => [...p, 'completion'])} />
+              )}
+              {!canSubmit && (
+                <p className="text-xs text-amber-600">
+                  📷 {ticket.isInspection ? 'Add a before & after photo to submit' : 'Add a photo to submit'}
+                </p>
+              )}
+            </div>
+
             <button
-              onClick={() => onTransition(ticket.id, 'needs_review')}
-              className="flex-1 bg-green-600 text-white py-2 px-3 rounded-lg text-sm font-medium"
+              onClick={() => handleTransition('needs_review')}
+              disabled={!canSubmit || transition.isPending}
+              className={`w-full py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
+                canSubmit
+                  ? 'bg-green-600 text-white hover:bg-green-700'
+                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+              } disabled:opacity-60`}
             >
-              {t('ticket.submitForReview')}
+              {transition.isPending ? 'Submitting…' : t('ticket.submitForReview')}
             </button>
           </>
+        )}
+
+        {transitionError && (
+          <p className="text-xs text-red-500">{transitionError}</p>
         )}
       </div>
     </div>
@@ -114,7 +172,6 @@ export function EmployeeDashboard() {
   const { user, logout } = useAuth();
   const { data: tickets = [], isLoading } = useTickets({ assignedUserId: user?.id });
   const { data: scoreData } = useScore(user?.id ?? '');
-  const transition = useTransitionTicket();
   const [acknowledgedInterrupts, setAcknowledgedInterrupts] = useState<Set<string>>(new Set());
   const [todayOnly, setTodayOnly] = useState(false);
 
@@ -125,10 +182,6 @@ export function EmployeeDashboard() {
       t.status !== 'skipped' &&
       !acknowledgedInterrupts.has(t.id)
   );
-
-  function handleTransition(id: string, status: string) {
-    transition.mutate({ id, status });
-  }
 
   function acknowledgeInterrupt(id: string) {
     setAcknowledgedInterrupts((prev) => new Set([...prev, id]));
@@ -211,7 +264,7 @@ export function EmployeeDashboard() {
           ) : (
             <div className="space-y-3">
               {displayed.map((ticket) => (
-                <TicketCard key={ticket.id} ticket={ticket} onTransition={handleTransition} />
+                <TicketCard key={ticket.id} ticket={ticket} />
               ))}
             </div>
           )}
