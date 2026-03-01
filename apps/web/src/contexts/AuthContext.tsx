@@ -27,14 +27,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     const res = await client.post('/auth/login', { email, password });
     const u = res.data.data.user as User;
+    const token = res.data.data.token as string;
     setUser(u);
     localStorage.setItem('user', JSON.stringify(u));
+    // Store token for Authorization header (mobile Safari blocks cross-origin cookies)
+    localStorage.setItem('token', token);
   }, []);
 
   const logout = useCallback(async () => {
     await client.post('/auth/logout').catch(() => {});
     setUser(null);
     localStorage.removeItem('user');
+    localStorage.removeItem('token');
     window.location.href = '/login';
   }, []);
 
