@@ -80,33 +80,39 @@ This runs **before** any transition map lookup. No code path can exit `closed`. 
 
 ## 3. What tradeoffs did you make in the scoring model?
 
-### Weight rationale
+### Simplified flat-penalty model
 
-| Dimension | Weight | Reasoning |
-|---|---|---|
-| Quality | 40% | Rejected work wastes authority time and signals carelessness |
-| Consistency | 30% | Reliable execution of recurring tasks is the core job definition |
-| Speed | 20% | Timely completion matters but never at the cost of quality |
-| Volume | 10% | Least weight prevents gaming via quantity over quality |
+The scoring system uses a base score of **100** with flat deductions. No weighted dimensions, no severity multipliers.
 
-Formula: `total = quality×0.4 + consistency×0.3 + speed×0.2 + volume×0.1`
+| Event | Points |
+|---|---|
+| Each rejection (`needs_review → in_progress`) | −10 |
+| Each skipped recurring instance | −5 |
+| Each day a ticket is submitted late | −3 |
+| Perfect period (zero violations) | +5 bonus |
+
+Formula: `total = 100 − (rejections × 10) − (skips × 5) − (daysLate × 3) + bonus`
+
+### Why we simplified from the original weighted model
+
+The original model used four dimensions (Quality 40%, Consistency 30%, Speed 20%, Volume 10%) with severity multipliers (`immediate_interrupt` = 4×). In practice this was opaque — employees couldn't understand why their score was what it was, and managers couldn't explain it either. The flat-penalty model is:
+
+- **Transparent**: every employee can do the math in their head
+- **Still enforcement-first**: rejections cost the most (−10 each), skips cost less (−5), lateness is per-day (−3)
+- **Auditable**: the weekly report shows each category separately with the deduction amount inline (e.g., "2 rejections (−20)")
 
 ### Scores go negative — intentional
 
-A single `immediate_interrupt` rejection costs `15 × 4 = −60` quality points. We considered a floor of 0, but this would obscure chronic underperformers (an employee with repeated rejections would appear "neutral" rather than clearly negative). Negative scores are a deliberate signal to the authority that intervention is needed.
+A period with 10 rejections scores `100 − 100 = 0`, and further rejections push below zero. We kept a no-floor policy to make chronic underperformance visible — an employee with repeated rejections should show clearly negative, not neutral.
 
-### Quality only degrades
+### Perfect bonus instead of positive quality events
 
-There are no positive quality events. Quality starts at 100 and only loses points. This matches the accountability model: doing your assigned job correctly is the baseline expectation, not a bonus.
-
-### Speed uses per-ticket deadlines, averaged
-
-Each ticket is scored independently against its severity deadline (2h / 8h / 48h), then scores are averaged across all submitted tickets in the period. Alternative: use the single worst ticket. We rejected this because one edge case (an emergency that took slightly longer) would unfairly collapse the entire speed score. The average is more representative of a period's overall performance.
+Rather than awarding points for individual good actions (which incentivizes gaming), the +5 bonus only applies when the entire period has zero violations. This rewards sustained reliability, not individual transactions.
 
 ### Scoring engine is a pure function
 
 `computeScore(ScoringInput): ScoreBreakdown` takes `TicketHistory[]` (pre-fetched by `scoringService.ts`) and returns a score breakdown. Zero side effects. This enables:
-- 47 unit tests that run in milliseconds with no DB connection
+- Unit tests that run in milliseconds with no DB connection
 - Recomputation at any time with the same inputs
 - Full separation between domain logic and persistence
 
@@ -116,7 +122,48 @@ Scores are recomputed on demand and stored as `ScoreRecord`. We chose this over 
 
 ---
 
-## 4. How would you scale the recurring task generator if this managed 10,000 households?
+## 4. Photo Storage — Base64 Fallback vs. Cloudinary
+
+### Current approach: base64 data URLs in the database
+
+`photoService.ts` uses a two-path strategy:
+
+```
+CLOUDINARY_CLOUD_NAME / API_KEY / API_SECRET set?
+    ├── YES → upload to Cloudinary, store the CDN URL + public_id
+    └── NO  → encode file as base64 data URL, store inline in DB
+```
+
+When Cloudinary is **not** configured (env vars empty or absent), the image is encoded as `data:image/jpeg;base64,<bytes>` and stored directly in the `TicketPhoto.url` column. The frontend renders it unchanged — a data URL works anywhere a normal `<img src>` does.
+
+### Why Cloudinary was made optional (not removed)
+
+The original implementation required Cloudinary credentials and had no fallback. With empty env vars the upload silently failed — users saw "Upload failed" with no explanation. Rather than blocking the entire feature behind an external account requirement, the fallback was added so the system works out of the box.
+
+Cloudinary is **still fully supported** and is the recommended path for production. Set the three env vars and every upload goes through Cloudinary:
+
+```env
+CLOUDINARY_CLOUD_NAME=your_cloud
+CLOUDINARY_API_KEY=your_key
+CLOUDINARY_API_SECRET=your_secret
+```
+
+### Tradeoffs of the base64 fallback
+
+| Concern | Impact |
+|---|---|
+| DB size | Each photo adds its full binary size to the `url` column. A 2 MB phone photo = 2.7 MB base64. |
+| Query performance | `getTickets` includes `photos`, so every ticket list fetch returns photo bytes. Acceptable at household scale (~4 employees, ~20 active tickets). |
+| No CDN | Images are served from the API response, not a CDN edge. Fine for a private household on a local network or low-traffic deployment. |
+| Simplicity | Zero infrastructure dependencies for photo upload — works on Railway, locally, or any Node host. |
+
+### Recommended migration path
+
+When the DB starts growing from photos: set the Cloudinary env vars in Railway. New uploads go to Cloudinary. Existing base64 photos continue to render (they're stored as valid data URLs). No migration needed for historical photos.
+
+---
+
+## 5. How would you scale the recurring task generator if this managed 10,000 households?
 
 The current implementation runs a single Node.js cron at 06:00 daily that loops all active templates sequentially. At 10k households with ~10 templates each = 100k iterations in one process. This breaks in three ways: memory pressure, cron timeout, and single-point-of-failure.
 
@@ -138,7 +185,7 @@ The `generateDueInstances()` service function does not change — it is called b
 
 ---
 
-## 5. What would you add first with another week of time?
+## 6. What would you add first with another week of time?
 
 **In priority order:**
 
@@ -146,9 +193,9 @@ The `generateDueInstances()` service function does not change — it is called b
 
 The employee dashboard currently relies on React Query's poll interval to detect new `immediate_interrupt` tickets. A real SSE stream (`GET /api/sse/alerts`, authenticated) would push alerts to the employee's browser within milliseconds of creation. This is architecturally clean (no Socket.io, stateless HTTP/1.1 or HTTP/2), and the `InterruptAlert` full-screen overlay code is already built — it just needs a real-time trigger instead of polling.
 
-### 2. Signed photo URLs in the frontend
+### 2. Migrate photo storage to a dedicated object store
 
-`getPhotoSignedUrl()` is already implemented in `photoService.ts`. The frontend currently renders the raw MinIO URL. In production, photos should only be accessible via pre-signed S3 URLs (15-minute expiry) to prevent unauthorized access. This requires the frontend to request a signed URL before rendering each `<img>` — a one-day change with a significant security improvement.
+Photos are currently stored as base64 data URLs in the `TicketPhoto.url` column (see Photo Storage section below). This works at household scale but has limits: the DB grows with every photo, and large images slow down the tickets query. Migrating to Cloudinary or S3 would offload binary data to dedicated storage, return CDN-hosted URLs, and keep the DB lean. The `photoService.ts` already has the Cloudinary path ready — it just needs the three env vars set.
 
 ### 3. Recurring template management UI
 
