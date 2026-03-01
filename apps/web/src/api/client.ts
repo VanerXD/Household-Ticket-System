@@ -14,6 +14,13 @@ client.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  // When sending FormData, delete the default Content-Type so the browser
+  // can set it with the correct multipart boundary. Without this, the
+  // instance-level 'application/json' default is sent and multer can't
+  // parse the file.
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
   return config;
 });
 
