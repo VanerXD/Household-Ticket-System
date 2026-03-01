@@ -7,10 +7,14 @@ export interface RecurringTemplate {
   description: string;
   frequency: 'daily' | 'weekly' | 'monthly' | 'custom';
   assignedRoles: string[];
+  assignedUserId?: string | null;
+  assignedUser?: { id: string; name: string } | null;
+  isInspection: boolean;
   severityDefault: 'minor' | 'needs_fix_today' | 'immediate_interrupt';
   area: string;
   category: string;
   isActive: boolean;
+  checklistItems: Array<{ id: string; text: string; order: number }>;
   createdAt: string;
   createdBy: { name: string };
 }
@@ -28,7 +32,7 @@ export function useTemplates() {
 export function useCreateTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (data: Omit<RecurringTemplate, 'id' | 'createdAt' | 'createdBy' | 'isActive'>) => {
+    mutationFn: async (data: Omit<RecurringTemplate, 'id' | 'createdAt' | 'createdBy' | 'isActive' | 'assignedUser'> & { checklistItems?: string[] }) => {
       const res = await client.post('/recurring/templates', data);
       return res.data.data.template as RecurringTemplate;
     },

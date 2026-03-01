@@ -112,9 +112,13 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
 export async function transitionTicket(input: TransitionTicketInput): Promise<Ticket> {
   const { ticketId, toStatus, actorId, actorRole, note } = input;
 
-  const ticket = await prisma.ticket.findUnique({
+  const db = prisma as any;
+  const ticket = await db.ticket.findUnique({
     where: { id: ticketId },
-    include: { photos: true },
+    include: {
+      photos: true,
+      checklistItems: { orderBy: { order: 'asc' } },
+    },
   });
 
   if (!ticket) {
@@ -145,13 +149,21 @@ export async function transitionTicket(input: TransitionTicketInput): Promise<Ti
 
     // Inspection tickets require both before AND after photos
     if (ticket.isInspection) {
-      const hasBefore = ticket.photos.some((p) => p.photoType === 'before');
-      const hasAfter = ticket.photos.some((p) => p.photoType === 'after');
+      const hasBefore = ticket.photos.some((p: { photoType: string }) => p.photoType === 'before');
+      const hasAfter = ticket.photos.some((p: { photoType: string }) => p.photoType === 'after');
       if (!hasBefore || !hasAfter) {
         throw new Error(
           'Inspection tickets require both a before photo and an after photo before submission'
         );
       }
+    }
+
+    // Checklist items must all be checked before submitting for review
+    const items: Array<{ checked: boolean }> = ticket.checklistItems ?? [];
+    if (items.length > 0 && items.some((item) => !item.checked)) {
+      throw new Error(
+        'All checklist items must be completed before submitting for review'
+      );
     }
   }
 
@@ -179,7 +191,7 @@ export async function transitionTicket(input: TransitionTicketInput): Promise<Ti
     });
   }
 
-  const updated = await prisma.ticket.update({
+  const updated = await (prisma as any).ticket.update({
     where: { id: ticketId },
     data: {
       status: toStatus,
@@ -211,13 +223,15 @@ export async function getTickets(filters: {
     where.assignedUserId = assignedUserId;
   }
 
-  return prisma.ticket.findMany({
+  const dbAny = prisma as any;
+  return dbAny.ticket.findMany({
     where,
     include: {
       assignedUser: { select: { id: true, name: true, role: true, specialty: true } },
       createdBy: { select: { id: true, name: true, role: true } },
       photos: true,
       recurringTemplate: { select: { frequency: true } },
+      checklistItems: { orderBy: { order: 'asc' } },
     },
     orderBy: [
       { severity: 'desc' },
@@ -227,12 +241,14 @@ export async function getTickets(filters: {
 }
 
 export async function getTicketById(ticketId: string, requestorId: string, requestorRole: string) {
-  const ticket = await prisma.ticket.findUnique({
+  const dbAny = prisma as any;
+  const ticket = await dbAny.ticket.findUnique({
     where: { id: ticketId },
     include: {
       assignedUser: { select: { id: true, name: true, role: true, specialty: true } },
       createdBy: { select: { id: true, name: true, role: true } },
       photos: true,
+      checklistItems: { orderBy: { order: 'asc' } },
       auditLogs: {
         include: { changedBy: { select: { id: true, name: true, role: true } } },
         orderBy: { createdAt: 'asc' },

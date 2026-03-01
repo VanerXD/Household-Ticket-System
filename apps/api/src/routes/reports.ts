@@ -74,7 +74,7 @@ router.get(
             select: { severity: true },
           }),
           // Tickets submitted (needs_review) this period — used for lateness, not closedAt
-          prisma.ticket.findMany({
+          (prisma as any).ticket.findMany({
             where: {
               assignedUserId: emp.id,
               submittedAt: { gte: weekStart, lt: weekEnd },

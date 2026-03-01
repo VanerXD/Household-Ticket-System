@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets, useTransitionTicket } from '../hooks/useTickets';
+import { useTickets, useTransitionTicket, useToggleChecklistItem } from '../hooks/useTickets';
 import { useScore } from '../hooks/useScore';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
@@ -38,8 +38,11 @@ function ScoreGauge({ score }: { score: number }) {
 function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () => void }) {
   const { t } = useTranslation();
   const transition = useTransitionTicket();
+  const toggleChecklist = useToggleChecklistItem();
   const [locallyUploaded, setLocallyUploaded] = useState<string[]>([]);
   const [transitionError, setTransitionError] = useState<string | null>(null);
+  // Optimistic local overrides for checklist: { itemId: checkedState }
+  const [localChecked, setLocalChecked] = useState<Record<string, boolean>>({});
 
   // Merge server-side photo types with types uploaded this session
   const uploadedTypes = [
@@ -49,7 +52,23 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
   const hasBefore = uploadedTypes.includes('before');
   const hasAfter = uploadedTypes.includes('after');
   const hasCompletion = uploadedTypes.includes('completion');
-  const canSubmit = ticket.isInspection ? hasBefore && hasAfter : hasCompletion;
+
+  // Checklist: all items must be checked
+  const checklistItems = ticket.checklistItems ?? [];
+  const allChecked = checklistItems.length === 0 || checklistItems.every((item) =>
+    item.id in localChecked ? localChecked[item.id] : item.checked
+  );
+
+  const photosOk = ticket.isInspection ? hasBefore && hasAfter : hasCompletion;
+  const canSubmit = photosOk && allChecked;
+
+  function handleToggleItem(itemId: string, currentChecked: boolean) {
+    const next = !currentChecked;
+    setLocalChecked((prev) => ({ ...prev, [itemId]: next }));
+    toggleChecklist.mutate({ itemId, checked: next }, {
+      onError: () => setLocalChecked((prev) => ({ ...prev, [itemId]: currentChecked })),
+    });
+  }
 
   function handleTransition(status: string) {
     setTransitionError(null);
@@ -98,6 +117,42 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
             <div>
               <p className="text-xs font-medium text-gray-500 uppercase mb-1">Description</p>
               <p className="text-sm text-gray-700 whitespace-pre-wrap">{ticket.description}</p>
+            </div>
+          )}
+
+          {/* Checklist */}
+          {checklistItems.length > 0 && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase mb-2">
+                Checklist ({checklistItems.filter((i) => (i.id in localChecked ? localChecked[i.id] : i.checked)).length}/{checklistItems.length})
+              </p>
+              <div className="space-y-2">
+                {checklistItems.map((item) => {
+                  const isChecked = item.id in localChecked ? localChecked[item.id] : item.checked;
+                  return (
+                    <label
+                      key={item.id}
+                      className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                        isChecked ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => handleToggleItem(item.id, isChecked)}
+                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-green-600 focus:ring-green-500"
+                        disabled={ticket.status !== 'in_progress'}
+                      />
+                      <span className={`text-sm ${isChecked ? 'text-green-700 line-through' : 'text-gray-800'}`}>
+                        {item.text}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {!allChecked && ticket.status === 'in_progress' && (
+                <p className="text-xs text-amber-600 mt-2">✅ Complete all checklist items to submit</p>
+              )}
             </div>
           )}
 

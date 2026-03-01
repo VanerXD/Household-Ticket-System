@@ -1,6 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import client from '../api/client';
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  order: number;
+  checked: boolean;
+}
+
 export interface Ticket {
   id: string;
   title: string;
@@ -15,6 +22,7 @@ export interface Ticket {
   assignedUserId?: string;
   assignedUser?: { id: string; name: string; specialty?: string };
   photos: Array<{ id: string; url: string; photoType: string }>;
+  checklistItems: ChecklistItem[];
   recurringTemplate?: { frequency: string } | null;
   createdAt: string;
   dueAt?: string;
@@ -60,6 +68,19 @@ export function useDeleteTicket() {
   return useMutation({
     mutationFn: async (id: string) => {
       await client.delete(`/tickets/${id}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['tickets'] });
+    },
+  });
+}
+
+export function useToggleChecklistItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ itemId, checked }: { itemId: string; checked: boolean }) => {
+      const res = await client.patch(`/recurring/checklist/${itemId}`, { checked });
+      return res.data.data.item;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tickets'] });

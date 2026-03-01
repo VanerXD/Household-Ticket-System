@@ -7,18 +7,22 @@ import {
   createTemplate,
   updateTemplate,
   generateDueInstances,
+  toggleChecklistItem,
 } from '../services/recurringService';
 
 const router = Router();
 
 const createTemplateSchema = z.object({
   name: z.string().min(1).max(255),
-  description: z.string().min(1),
-  frequency: z.enum(['daily', 'weekly', 'monthly', 'custom']),
+  description: z.string().default(''),
+  frequency: z.enum(['daily', 'weekly', 'monthly', 'custom']).default('daily'),
   assignedRoles: z.array(z.enum(['mother', 'father', 'employee'])).default([]),
+  assignedUserId: z.string().optional(),
+  isInspection: z.boolean().default(false),
   severityDefault: z.enum(['minor', 'needs_fix_today', 'immediate_interrupt']).default('minor'),
   area: z.string().min(1),
   category: z.string().min(1),
+  checklistItems: z.array(z.string().min(1)).default([]),
 });
 
 // GET /api/recurring/templates
@@ -54,8 +58,27 @@ router.patch(
   authenticate,
   requireRole('mother', 'father'),
   async (req: Request, res: Response): Promise<void> => {
-    const template = await updateTemplate(req.params.id, req.body);
+    const { checklistItems, ...rest } = req.body;
+    const template = await updateTemplate(req.params.id, {
+      ...rest,
+      checklistItems: Array.isArray(checklistItems) ? checklistItems : undefined,
+    });
     res.json({ success: true, data: { template } });
+  }
+);
+
+// PATCH /api/recurring/checklist/:itemId — toggle a ticket checklist item
+router.patch(
+  '/checklist/:itemId',
+  authenticate,
+  async (req: Request, res: Response): Promise<void> => {
+    const { checked } = req.body;
+    if (typeof checked !== 'boolean') {
+      res.status(400).json({ success: false, error: 'checked must be boolean' });
+      return;
+    }
+    const item = await toggleChecklistItem(req.params.itemId, checked);
+    res.json({ success: true, data: { item } });
   }
 );
 

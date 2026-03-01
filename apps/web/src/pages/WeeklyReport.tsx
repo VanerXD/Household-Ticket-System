@@ -50,7 +50,8 @@ interface ReportData {
 }
 
 
-export function WeeklyReport() {
+/** Embeddable panel — no page chrome. Used by AuthorityDashboard Report tab. */
+export function WeeklyReportContent() {
   const { t } = useTranslation();
   const [weekOffset, setWeekOffset] = useState(0);
   const [showLegend, setShowLegend] = useState(false);
@@ -66,13 +67,7 @@ export function WeeklyReport() {
   const fmt = (d: string) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm px-6 py-3 flex items-center gap-3">
-        <Link to="/" className="text-blue-600 text-sm">← Back</Link>
-        <h1 className="font-bold text-gray-900">{t('report.title')}</h1>
-      </header>
-
-      <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="space-y-6">
 
         {/* Scoring Legend */}
         <div className="bg-white rounded-xl shadow-sm overflow-hidden">
@@ -299,6 +294,21 @@ export function WeeklyReport() {
             </div>
           </>
         ) : null}
+    </div>
+  );
+}
+
+/** Standalone report page with header. */
+export function WeeklyReport() {
+  const { t } = useTranslation();
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-white shadow-sm px-6 py-3 flex items-center gap-3">
+        <Link to="/" className="text-blue-600 text-sm">← Back</Link>
+        <h1 className="font-bold text-gray-900">{t('report.title')}</h1>
+      </header>
+      <div className="p-6 max-w-4xl mx-auto">
+        <WeeklyReportContent />
       </div>
     </div>
   );

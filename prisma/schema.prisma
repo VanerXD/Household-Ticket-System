@@ -54,13 +54,14 @@ model User {
   createdAt    DateTime @default(now())
 
   // Relations
-  assignedTickets   Ticket[]        @relation("AssignedTickets")
-  createdTickets    Ticket[]        @relation("CreatedTickets")
-  uploadedPhotos    TicketPhoto[]
-  auditLogs         TicketAuditLog[]
-  scoreRecords      ScoreRecord[]
-  revokedTokens     RevokedToken[]
-  recurringTemplates RecurringTemplate[]
+  assignedTickets            Ticket[]             @relation("AssignedTickets")
+  createdTickets             Ticket[]             @relation("CreatedTickets")
+  uploadedPhotos             TicketPhoto[]
+  auditLogs                  TicketAuditLog[]
+  scoreRecords               ScoreRecord[]
+  revokedTokens              RevokedToken[]
+  recurringTemplates         RecurringTemplate[]
+  assignedRecurringTemplates RecurringTemplate[]  @relation("TemplateAssignedUser")
 }
 
 model Ticket {
@@ -92,6 +93,7 @@ model Ticket {
   photos              TicketPhoto[]
   auditLogs           TicketAuditLog[]
   recurringInstances  RecurringInstance[]
+  checklistItems      TicketChecklistItem[]
 }
 
 model TicketPhoto {
@@ -128,6 +130,8 @@ model RecurringTemplate {
   description     String
   frequency       Frequency
   assignedRoles   Role[]    @default([])
+  assignedUserId  String?                    // specific user to assign generated tickets to
+  isInspection    Boolean   @default(false)  // requires before + after photos
   severityDefault Severity  @default(minor)
   area            String
   category        String
@@ -137,8 +141,29 @@ model RecurringTemplate {
 
   // Relations
   createdBy       User                @relation(fields: [createdById], references: [id])
+  assignedUser    User?               @relation("TemplateAssignedUser", fields: [assignedUserId], references: [id])
   tickets         Ticket[]
   instances       RecurringInstance[]
+  checklistItems  ChecklistItem[]
+}
+
+model ChecklistItem {
+  id         String            @id @default(cuid())
+  templateId String
+  text       String
+  order      Int               @default(0)
+
+  template   RecurringTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+}
+
+model TicketChecklistItem {
+  id       String  @id @default(cuid())
+  ticketId String
+  text     String
+  order    Int     @default(0)
+  checked  Boolean @default(false)
+
+  ticket   Ticket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 }
 
 model RecurringInstance {

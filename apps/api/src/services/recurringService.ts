@@ -1,13 +1,16 @@
 import { prisma } from '../lib/prisma';
-import type { RecurringTemplate, Frequency } from '@prisma/client';
+import type { Frequency } from '@prisma/client';
+
+const db = prisma as any; // cast until Prisma client is regenerated with new schema
 
 /**
  * Generate ticket instances for all active recurring templates
  * based on their frequency. Called by the daily cron job.
  */
 export async function generateDueInstances(): Promise<number> {
-  const templates = await prisma.recurringTemplate.findMany({
+  const templates = await db.recurringTemplate.findMany({
     where: { isActive: true },
+    include: { checklistItems: { orderBy: { order: 'asc' } } },
   });
 
   let generated = 0;
@@ -24,12 +27,24 @@ export async function generateDueInstances(): Promise<number> {
         area: template.area,
         category: template.category,
         severity: template.severityDefault,
-        isInspection: false,
+        isInspection: template.isInspection ?? false,
         status: 'open',
         createdById: template.createdById,
+        assignedUserId: template.assignedUserId ?? undefined,
         recurringTemplateId: template.id,
       },
     });
+
+    // Copy checklist items from template to the ticket
+    if (template.checklistItems?.length > 0) {
+      await db.ticketChecklistItem.createMany({
+        data: template.checklistItems.map((item: { text: string; order: number }) => ({
+          ticketId: ticket.id,
+          text: item.text,
+          order: item.order,
+        })),
+      });
+    }
 
     // Initial audit log
     await prisma.ticketAuditLog.create({
@@ -57,7 +72,7 @@ export async function generateDueInstances(): Promise<number> {
   return generated;
 }
 
-async function isTemplateDueToday(template: RecurringTemplate): Promise<boolean> {
+async function isTemplateDueToday(template: { id: string; frequency: string }): Promise<boolean> {
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -71,35 +86,26 @@ async function isTemplateDueToday(template: RecurringTemplate): Promise<boolean>
 
   if (existingToday) return false;
 
-  const freq = template.frequency as Frequency;
-
-  switch (freq) {
+  switch (template.frequency as Frequency) {
     case 'daily':
       return true;
-
-    case 'weekly': {
-      // Generate on Mondays (day 1)
-      return now.getDay() === 1;
-    }
-
-    case 'monthly': {
-      // Generate on the 1st of the month
-      return now.getDate() === 1;
-    }
-
+    case 'weekly':
+      return now.getDay() === 1; // Mondays
+    case 'monthly':
+      return now.getDate() === 1; // 1st of month
     case 'custom':
-      // For custom frequency, always generate (caller controls scheduling)
       return true;
-
     default:
       return false;
   }
 }
 
 export async function getTemplates() {
-  return prisma.recurringTemplate.findMany({
+  return db.recurringTemplate.findMany({
     include: {
       createdBy: { select: { id: true, name: true, role: true } },
+      assignedUser: { select: { id: true, name: true } },
+      checklistItems: { orderBy: { order: 'asc' } },
     },
     orderBy: { createdAt: 'desc' },
   });
@@ -110,21 +116,46 @@ export async function createTemplate(data: {
   description: string;
   frequency: Frequency;
   assignedRoles: string[];
+  assignedUserId?: string;
+  isInspection?: boolean;
   severityDefault: string;
   area: string;
   category: string;
+  checklistItems?: string[];
   createdById: string;
 }) {
-  return prisma.recurringTemplate.create({
+  const { checklistItems = [], ...rest } = data;
+  const template = await db.recurringTemplate.create({
     data: {
-      name: data.name,
-      description: data.description,
-      frequency: data.frequency,
-      assignedRoles: data.assignedRoles as any,
-      severityDefault: data.severityDefault as any,
-      area: data.area,
-      category: data.category,
-      createdById: data.createdById,
+      name: rest.name,
+      description: rest.description,
+      frequency: rest.frequency,
+      assignedRoles: rest.assignedRoles as any,
+      assignedUserId: rest.assignedUserId ?? null,
+      isInspection: rest.isInspection ?? false,
+      severityDefault: rest.severityDefault as any,
+      area: rest.area,
+      category: rest.category,
+      createdById: rest.createdById,
+    },
+  });
+
+  if (checklistItems.length > 0) {
+    await db.checklistItem.createMany({
+      data: checklistItems.map((text: string, order: number) => ({
+        templateId: template.id,
+        text,
+        order,
+      })),
+    });
+  }
+
+  return db.recurringTemplate.findUnique({
+    where: { id: template.id },
+    include: {
+      createdBy: { select: { id: true, name: true } },
+      assignedUser: { select: { id: true, name: true } },
+      checklistItems: { orderBy: { order: 'asc' } },
     },
   });
 }
@@ -136,14 +167,43 @@ export async function updateTemplate(
     description: string;
     frequency: Frequency;
     assignedRoles: string[];
+    assignedUserId: string | null;
+    isInspection: boolean;
     severityDefault: string;
     area: string;
     category: string;
     isActive: boolean;
+    checklistItems: string[];
   }>
 ) {
-  return prisma.recurringTemplate.update({
+  const { checklistItems, ...rest } = data;
+
+  const template = await db.recurringTemplate.update({
     where: { id },
-    data: data as any,
+    data: rest as any,
+  });
+
+  // If checklistItems provided, replace them entirely
+  if (checklistItems !== undefined) {
+    await db.checklistItem.deleteMany({ where: { templateId: id } });
+    if (checklistItems.length > 0) {
+      await db.checklistItem.createMany({
+        data: checklistItems.map((text: string, order: number) => ({
+          templateId: id,
+          text,
+          order,
+        })),
+      });
+    }
+  }
+
+  return template;
+}
+
+/** Toggle a single checklist item's checked state. Returns the updated item. */
+export async function toggleChecklistItem(itemId: string, checked: boolean) {
+  return db.ticketChecklistItem.update({
+    where: { id: itemId },
+    data: { checked },
   });
 }

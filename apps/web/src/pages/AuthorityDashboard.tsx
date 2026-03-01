@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { useTickets, useTransitionTicket, useCreateTicket, useDeleteTicket, type Ticket } from '../hooks/useTickets';
-import { useTemplates, useCreateTemplate, useUpdateTemplate, useGenerateInstances, type RecurringTemplate } from '../hooks/useRecurring';
+import { useCreateTemplate } from '../hooks/useRecurring';
+import { WeeklyReportContent } from './WeeklyReport';
 import { formatTimeRemaining, formatDate } from '../lib/time';
 
 /** Shows how early or late the employee submitted relative to the due date. */
@@ -78,7 +79,8 @@ function sortTickets(tickets: Ticket[], key: SortKey, dir: SortDir): Ticket[] {
   });
 }
 
-const EMPTY_FORM = { title: '', description: '', area: '', category: '', severity: 'minor', assignedUserId: '', isInspection: false, dueAt: '' };
+const EMPTY_FORM = { title: '', description: '', area: '', category: '', severity: 'minor', assignedUserId: '', isInspection: false, dueAt: '', isRecurring: false, frequency: 'daily' as 'daily' | 'weekly' | 'monthly', checklistDraft: '' };
+// checklistItems is stored separately so items can be added/removed
 
 type Employee = { id: string; name: string; specialty?: string; role: string; latestScore?: { totalScore: number; qualityScore: number; consistencyScore: number; speedScore: number; volumeScore: number } };
 
@@ -92,24 +94,17 @@ export function AuthorityDashboard() {
   const deleteTicket = useDeleteTicket();
 
   const [statusFilter, setStatusFilter] = useState('');
-  const [tab, setTab] = useState<'tickets' | 'scores' | 'team' | 'recurring'>('tickets');
+  const [tab, setTab] = useState<'tickets' | 'team' | 'report'>('tickets');
   const [sortKey, setSortKey] = useState<SortKey>('title');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [checklistItems, setChecklistItems] = useState<string[]>([]);
 
-  // Recurring templates state
-  const { data: templates = [] } = useTemplates();
+  // Recurring template creation (used in New Ticket modal when "Recurring task" is toggled)
   const createTemplate = useCreateTemplate();
-  const updateTemplate = useUpdateTemplate();
-  const generateInstances = useGenerateInstances();
-  const [showTemplateForm, setShowTemplateForm] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState<RecurringTemplate | null>(null);
-  const [generateMsg, setGenerateMsg] = useState('');
-  const EMPTY_TEMPLATE_FORM = { name: '', description: '', frequency: 'weekly' as const, area: '', category: '', severityDefault: 'minor' as const, assignedRoles: [] as string[] };
-  const [templateForm, setTemplateForm] = useState(EMPTY_TEMPLATE_FORM);
 
   const employees = scoreSummaries as Employee[];
 
@@ -144,15 +139,34 @@ export function AuthorityDashboard() {
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    const { dueAt, ...rest } = form;
-    createTicket.mutate(
-      {
-        ...rest,
-        assignedUserId: rest.assignedUserId || undefined,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
-      },
-      { onSuccess: () => { setShowCreate(false); setForm(EMPTY_FORM); } }
-    );
+    const { dueAt, isRecurring, frequency, checklistDraft, ...rest } = form;
+    const done = () => { setShowCreate(false); setForm(EMPTY_FORM); setChecklistItems([]); };
+    if (isRecurring) {
+      createTemplate.mutate(
+        {
+          name: rest.title,
+          description: rest.description,
+          frequency,
+          assignedRoles: [],
+          assignedUserId: rest.assignedUserId || undefined,
+          isInspection: rest.isInspection,
+          severityDefault: rest.severity as 'minor' | 'needs_fix_today' | 'immediate_interrupt',
+          area: rest.area,
+          category: rest.category,
+          checklistItems,
+        } as any,
+        { onSuccess: done }
+      );
+    } else {
+      createTicket.mutate(
+        {
+          ...rest,
+          assignedUserId: rest.assignedUserId || undefined,
+          dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
+        },
+        { onSuccess: done }
+      );
+    }
   }
 
   return (
@@ -172,14 +186,14 @@ export function AuthorityDashboard() {
         </div>
       </header>
 
-      <div className="bg-white border-b px-6 flex gap-4 overflow-x-auto">
-        {(['tickets', 'team', 'scores', 'recurring'] as const).map((t2) => (
+      <div className="bg-white border-b px-6 flex gap-4">
+        {(['tickets', 'team', 'report'] as const).map((t2) => (
           <button
             key={t2}
             onClick={() => setTab(t2)}
             className={`py-3 text-sm font-medium border-b-2 whitespace-nowrap ${tab === t2 ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500'}`}
           >
-            {t2 === 'tickets' ? t('nav.tickets') : t2 === 'scores' ? t('score.title') : t2 === 'team' ? t('nav.team') : '🔄 Recurring'}
+            {t2 === 'tickets' ? t('nav.tickets') : t2 === 'team' ? t('nav.team') : t('nav.report')}
           </button>
         ))}
       </div>
@@ -386,144 +400,8 @@ export function AuthorityDashboard() {
           </div>
         )}
 
-        {/* ── SCORES TAB ── */}
-        {tab === 'scores' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {employees.map((emp) => {
-              const s = emp.latestScore;
-              return (
-                <div key={emp.id} className="bg-white rounded-xl shadow-sm p-4">
-                  <h3 className="font-semibold text-gray-900">{emp.name}</h3>
-                  {emp.specialty && <p className="text-xs text-gray-400 mb-3 capitalize">{emp.specialty}</p>}
-                  {s ? (
-                    <div className="text-sm">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500">{t('score.total')}</span>
-                        <span className={`text-2xl font-bold ${s.totalScore >= 100 ? 'text-green-600' : s.totalScore >= 80 ? 'text-blue-600' : s.totalScore >= 60 ? 'text-yellow-600' : 'text-red-600'}`}>
-                          {s.totalScore.toFixed(0)}
-                        </span>
-                      </div>
-                      <div className="mt-1 text-xs text-gray-400 space-y-0.5">
-                        {s.qualityScore < 0 && <p>Rejections: <span className="text-red-500">{s.qualityScore.toFixed(0)} pts</span></p>}
-                        {s.consistencyScore < 0 && <p>Skips: <span className="text-red-500">{s.consistencyScore.toFixed(0)} pts</span></p>}
-                        {s.speedScore < 0 && <p>Late: <span className="text-red-500">{s.speedScore.toFixed(0)} pts</span></p>}
-                        {s.volumeScore > 0 && <p>Perfect bonus: <span className="text-green-500">+{s.volumeScore.toFixed(0)} pts</span></p>}
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-gray-400">No score yet</p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ── RECURRING TAB ── */}
-        {tab === 'recurring' && (
-          <>
-            <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-              <div className="flex items-center gap-3">
-                <h2 className="font-semibold text-gray-900">Recurring Templates ({templates.length})</h2>
-                {generateMsg && <span className="text-xs text-green-600 font-medium">{generateMsg}</span>}
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => generateInstances.mutate(undefined, {
-                    onSuccess: (count) => { setGenerateMsg(`Generated ${count} instance${count !== 1 ? 's' : ''}`); setTimeout(() => setGenerateMsg(''), 4000); },
-                  })}
-                  disabled={generateInstances.isPending}
-                  className="text-sm border border-blue-300 text-blue-700 px-3 py-1.5 rounded-lg hover:bg-blue-50 disabled:opacity-50"
-                >
-                  {generateInstances.isPending ? 'Generating…' : '▶ Generate Now'}
-                </button>
-                <button
-                  onClick={() => { setEditingTemplate(null); setTemplateForm(EMPTY_TEMPLATE_FORM); setShowTemplateForm(true); }}
-                  className="text-sm bg-blue-600 text-white px-4 py-1.5 rounded-lg hover:bg-blue-700"
-                >
-                  + New Template
-                </button>
-              </div>
-            </div>
-
-            {templates.length === 0 ? (
-              <div className="bg-white rounded-xl shadow-sm p-8 text-center text-gray-400">
-                <p className="text-3xl mb-2">🔄</p>
-                <p className="text-sm">No recurring templates yet. Create one to auto-generate tasks.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {templates.map((tmpl) => {
-                  const freqColor: Record<string, string> = {
-                    daily: 'bg-blue-100 text-blue-700',
-                    weekly: 'bg-purple-100 text-purple-700',
-                    monthly: 'bg-indigo-100 text-indigo-700',
-                    custom: 'bg-gray-100 text-gray-700',
-                  };
-                  const sevColor: Record<string, string> = {
-                    minor: 'bg-green-100 text-green-700',
-                    needs_fix_today: 'bg-yellow-100 text-yellow-700',
-                    immediate_interrupt: 'bg-red-100 text-red-700',
-                  };
-                  return (
-                    <div key={tmpl.id} className={`bg-white rounded-xl shadow-sm p-4 border-l-4 ${tmpl.isActive ? 'border-blue-400' : 'border-gray-200'}`}>
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="flex-1 min-w-0">
-                          <h3 className="font-semibold text-gray-900 truncate">{tmpl.name}</h3>
-                          <p className="text-xs text-gray-400">{tmpl.area} › {tmpl.category}</p>
-                        </div>
-                        {!tmpl.isActive && (
-                          <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full flex-shrink-0">Paused</span>
-                        )}
-                      </div>
-                      {tmpl.description && (
-                        <p className="text-xs text-gray-500 mb-2 line-clamp-2">{tmpl.description}</p>
-                      )}
-                      <div className="flex flex-wrap gap-1.5 mb-3">
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${freqColor[tmpl.frequency] ?? 'bg-gray-100 text-gray-700'}`}>
-                          {tmpl.frequency}
-                        </span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${sevColor[tmpl.severityDefault] ?? 'bg-gray-100 text-gray-700'}`}>
-                          {tmpl.severityDefault.replace(/_/g, ' ')}
-                        </span>
-                        {tmpl.assignedRoles.map((r) => (
-                          <span key={r} className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full capitalize">{r}</span>
-                        ))}
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => {
-                            setEditingTemplate(tmpl);
-                            setTemplateForm({
-                              name: tmpl.name,
-                              description: tmpl.description,
-                              frequency: tmpl.frequency as typeof EMPTY_TEMPLATE_FORM['frequency'],
-                              area: tmpl.area,
-                              category: tmpl.category,
-                              severityDefault: tmpl.severityDefault as typeof EMPTY_TEMPLATE_FORM['severityDefault'],
-                              assignedRoles: tmpl.assignedRoles,
-                            });
-                            setShowTemplateForm(true);
-                          }}
-                          className="flex-1 text-xs border border-gray-300 text-gray-700 py-1.5 rounded-lg hover:bg-gray-50"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => updateTemplate.mutate({ id: tmpl.id, isActive: !tmpl.isActive })}
-                          disabled={updateTemplate.isPending}
-                          className={`flex-1 text-xs py-1.5 rounded-lg ${tmpl.isActive ? 'border border-yellow-300 text-yellow-700 hover:bg-yellow-50' : 'border border-green-300 text-green-700 hover:bg-green-50'}`}
-                        >
-                          {tmpl.isActive ? 'Pause' : 'Resume'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
+        {/* ── REPORT TAB ── */}
+        {tab === 'report' && <WeeklyReportContent />}
       </div>
 
       {/* ── CREATE TICKET MODAL ── */}
@@ -639,15 +517,106 @@ export function AuthorityDashboard() {
                 />
                 Inspection ticket (requires before + after photos)
               </label>
-              <div>
-                <label className="block text-xs text-gray-500 mb-1">Deadline (optional)</label>
+              {/* Recurring toggle */}
+              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
                 <input
-                  type="datetime-local"
-                  value={form.dueAt}
-                  onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
-                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  type="checkbox"
+                  checked={form.isRecurring}
+                  onChange={(e) => { setForm({ ...form, isRecurring: e.target.checked, dueAt: '' }); setChecklistItems([]); }}
+                  className="rounded"
                 />
-              </div>
+                <span>🔄 Recurring task <span className="text-gray-400 font-normal">(auto-generates on schedule)</span></span>
+              </label>
+
+              {form.isRecurring ? (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-3">
+                  {/* Frequency */}
+                  <div>
+                    <label className="block text-xs font-medium text-blue-800 mb-1">Repeats</label>
+                    <div className="flex gap-2">
+                      {(['daily', 'weekly', 'monthly'] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setForm({ ...form, frequency: f })}
+                          className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors capitalize ${
+                            form.frequency === f
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-blue-700 border-blue-300 hover:border-blue-500'
+                          }`}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-blue-600 mt-1">
+                      {form.frequency === 'daily' && 'A new task is created every day'}
+                      {form.frequency === 'weekly' && 'A new task is created every Monday'}
+                      {form.frequency === 'monthly' && 'A new task is created on the 1st of each month'}
+                    </p>
+                  </div>
+
+                  {/* Checklist editor */}
+                  <div>
+                    <label className="block text-xs font-medium text-blue-800 mb-1">
+                      Checklist <span className="font-normal text-blue-600">({checklistItems.length} items — employee must check all before submitting)</span>
+                    </label>
+                    {checklistItems.length > 0 && (
+                      <ul className="space-y-1 mb-2">
+                        {checklistItems.map((item, idx) => (
+                          <li key={idx} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 border border-blue-100">
+                            <span className="text-xs text-blue-400 w-4">{idx + 1}.</span>
+                            <span className="flex-1 text-sm text-gray-800">{item}</span>
+                            <button
+                              type="button"
+                              onClick={() => setChecklistItems((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-gray-300 hover:text-red-500 text-base leading-none"
+                            >
+                              ✕
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={form.checklistDraft}
+                        onChange={(e) => setForm({ ...form, checklistDraft: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const val = form.checklistDraft.trim();
+                            if (val) { setChecklistItems((prev) => [...prev, val]); setForm({ ...form, checklistDraft: '' }); }
+                          }
+                        }}
+                        placeholder="Add checklist item…"
+                        className="flex-1 border border-blue-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = form.checklistDraft.trim();
+                          if (val) { setChecklistItems((prev) => [...prev, val]); setForm({ ...form, checklistDraft: '' }); }
+                        }}
+                        className="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Deadline (optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={form.dueAt}
+                    onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
+                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              )}
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
@@ -658,138 +627,12 @@ export function AuthorityDashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={createTicket.isPending}
+                  disabled={createTicket.isPending || createTemplate.isPending}
                   className="flex-1 bg-blue-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
                 >
-                  {createTicket.isPending ? 'Creating…' : 'Create Ticket'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── TEMPLATE CREATE/EDIT MODAL ── */}
-      {showTemplateForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-bold text-gray-900 mb-4">
-              {editingTemplate ? 'Edit Template' : 'New Recurring Template'}
-            </h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const onSuccess = () => { setShowTemplateForm(false); setEditingTemplate(null); setTemplateForm(EMPTY_TEMPLATE_FORM); };
-                if (editingTemplate) {
-                  updateTemplate.mutate({ id: editingTemplate.id, ...templateForm }, { onSuccess });
-                } else {
-                  createTemplate.mutate(templateForm, { onSuccess });
-                }
-              }}
-              className="space-y-3"
-            >
-              <input
-                required
-                placeholder="Template name"
-                value={templateForm.name}
-                onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
-                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <textarea
-                placeholder="Description (optional)"
-                value={templateForm.description}
-                onChange={(e) => setTemplateForm({ ...templateForm, description: e.target.value })}
-                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                rows={2}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-gray-500 mb-1">Area</label>
-                  <select
-                    required
-                    value={templateForm.area}
-                    onChange={(e) => setTemplateForm({ ...templateForm, area: e.target.value })}
-                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">Select area…</option>
-                    {AREA_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-500 mb-1">Category</label>
-                  <select
-                    required
-                    value={templateForm.category}
-                    onChange={(e) => setTemplateForm({ ...templateForm, category: e.target.value })}
-                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">Select category…</option>
-                    {CATEGORY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-gray-500 mb-1">Frequency</label>
-                  <select
-                    value={templateForm.frequency}
-                    onChange={(e) => setTemplateForm({ ...templateForm, frequency: e.target.value as typeof templateForm.frequency })}
-                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                    <option value="monthly">Monthly</option>
-                    <option value="custom">Custom</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-500 mb-1">Default Severity</label>
-                  <select
-                    value={templateForm.severityDefault}
-                    onChange={(e) => setTemplateForm({ ...templateForm, severityDefault: e.target.value as typeof templateForm.severityDefault })}
-                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="minor">Minor</option>
-                    <option value="needs_fix_today">Needs Fix Today</option>
-                    <option value="immediate_interrupt">Immediate Interrupt</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs text-gray-500 mb-1">Assign to roles</label>
-                <div className="flex gap-3 flex-wrap">
-                  {['mother', 'father', 'employee'].map((role) => (
-                    <label key={role} className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        className="rounded"
-                        checked={templateForm.assignedRoles.includes(role)}
-                        onChange={(e) => setTemplateForm({
-                          ...templateForm,
-                          assignedRoles: e.target.checked
-                            ? [...templateForm.assignedRoles, role]
-                            : templateForm.assignedRoles.filter((r) => r !== role),
-                        })}
-                      />
-                      <span className="capitalize">{role}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => { setShowTemplateForm(false); setEditingTemplate(null); setTemplateForm(EMPTY_TEMPLATE_FORM); }}
-                  className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createTemplate.isPending || updateTemplate.isPending}
-                  className="flex-1 bg-blue-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {createTemplate.isPending || updateTemplate.isPending ? 'Saving…' : editingTemplate ? 'Save Changes' : 'Create Template'}
+                  {createTicket.isPending || createTemplate.isPending
+                    ? 'Creating…'
+                    : form.isRecurring ? '🔄 Create Recurring Task' : 'Create Ticket'}
                 </button>
               </div>
             </form>
@@ -872,6 +715,23 @@ export function AuthorityDashboard() {
                   </div>
                 )}
               </div>
+
+              {/* Checklist (read-only for authority) */}
+              {selectedTicket.checklistItems?.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">
+                    Checklist ({selectedTicket.checklistItems.filter((i) => i.checked).length}/{selectedTicket.checklistItems.length} done)
+                  </p>
+                  <div className="space-y-1">
+                    {selectedTicket.checklistItems.map((item) => (
+                      <div key={item.id} className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-sm ${item.checked ? 'bg-green-50 border-green-200 text-green-800' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
+                        <span className="mt-0.5 flex-shrink-0">{item.checked ? '✅' : '⬜'}</span>
+                        <span className={item.checked ? 'line-through opacity-70' : ''}>{item.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Photos */}
               {selectedTicket.photos.length > 0 && (
