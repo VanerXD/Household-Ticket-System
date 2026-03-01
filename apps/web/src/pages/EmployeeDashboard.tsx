@@ -34,21 +34,14 @@ function ScoreGauge({ score }: { score: number }) {
   );
 }
 
-function TicketCard({ ticket }: { ticket: Ticket }) {
+// ── Employee ticket modal ──────────────────────────────────────────────────
+function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () => void }) {
   const { t } = useTranslation();
   const transition = useTransitionTicket();
   const [locallyUploaded, setLocallyUploaded] = useState<string[]>([]);
   const [transitionError, setTransitionError] = useState<string | null>(null);
 
-  const icon = AREA_ICONS[ticket.area?.toLowerCase()] ?? AREA_ICONS.default;
-
-  const severityStrip: Record<string, string> = {
-    minor: 'border-l-4 border-green-400',
-    needs_fix_today: 'border-l-4 border-yellow-400',
-    immediate_interrupt: 'border-l-4 border-red-500',
-  };
-
-  // Combine server-side photos with locally tracked uploads for immediate feedback
+  // Merge server-side photo types with types uploaded this session
   const uploadedTypes = [
     ...ticket.photos.map((p) => p.photoType),
     ...locallyUploaded,
@@ -61,6 +54,7 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
   function handleTransition(status: string) {
     setTransitionError(null);
     transition.mutate({ id: ticket.id, status }, {
+      onSuccess: () => onClose(),
       onError: (err: unknown) => {
         const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
         setTransitionError(typeof msg === 'string' ? msg : 'Failed to update. Try again.');
@@ -69,16 +63,186 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
   }
 
   return (
-    <div className={`bg-white rounded-xl shadow-sm p-4 ${severityStrip[ticket.severity] ?? ''}`}>
-      <div className="flex items-start gap-3">
+    <div
+      className="fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between p-5 border-b">
+          <div className="flex-1 min-w-0 pr-4">
+            <h2 className="font-bold text-gray-900 text-base leading-snug">{ticket.title}</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{ticket.area} › {ticket.category}</p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0">✕</button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {/* Badges */}
+          <div className="flex flex-wrap gap-2">
+            <StatusChip status={ticket.status} />
+            <SeverityBadge severity={ticket.severity} />
+            {ticket.isInspection && (
+              <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">🔍 Inspection</span>
+            )}
+            {ticket.isRepeatIssue && (
+              <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">⚠️ Repeat</span>
+            )}
+          </div>
+
+          {/* Description */}
+          {ticket.description && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase mb-1">Description</p>
+              <p className="text-sm text-gray-700 whitespace-pre-wrap">{ticket.description}</p>
+            </div>
+          )}
+
+          {/* Deadline */}
+          {ticket.dueAt && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase mb-1">Deadline</p>
+              <p className={`text-sm font-medium ${formatTimeRemaining(ticket.dueAt).color}`}>
+                {formatDate(ticket.dueAt)} · {formatTimeRemaining(ticket.dueAt).text}
+              </p>
+            </div>
+          )}
+
+          {/* Uploaded photos grid */}
+          {ticket.photos.length > 0 && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase mb-2">
+                Photos ({ticket.photos.length})
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {ticket.photos.map((photo) => (
+                  <div key={photo.id} className="relative">
+                    <img
+                      src={photo.url}
+                      alt={photo.photoType}
+                      className="w-full h-32 object-cover rounded-lg border border-gray-200"
+                    />
+                    <span className="absolute bottom-1 left-1 text-xs bg-black/60 text-white px-1.5 py-0.5 rounded capitalize">
+                      {photo.photoType}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Photo upload section — only when in progress */}
+          {ticket.status === 'in_progress' && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase mb-2">Add Photos</p>
+              <div className="space-y-2">
+                {ticket.isInspection ? (
+                  <>
+                    <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                      <p className="text-xs font-medium text-gray-600 mb-2">Before photo</p>
+                      {hasBefore
+                        ? <p className="text-sm text-green-600 font-medium">✓ Added</p>
+                        : <PhotoUpload
+                            ticketId={ticket.id}
+                            photoType="before"
+                            onUploaded={() => setLocallyUploaded((p) => [...p, 'before'])}
+                          />
+                      }
+                    </div>
+                    <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                      <p className="text-xs font-medium text-gray-600 mb-2">After photo</p>
+                      {hasAfter
+                        ? <p className="text-sm text-green-600 font-medium">✓ Added</p>
+                        : <PhotoUpload
+                            ticketId={ticket.id}
+                            photoType="after"
+                            onUploaded={() => setLocallyUploaded((p) => [...p, 'after'])}
+                          />
+                      }
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                    <p className="text-xs font-medium text-gray-600 mb-2">Completion photo</p>
+                    {hasCompletion
+                      ? <p className="text-sm text-green-600 font-medium">✓ Added</p>
+                      : <PhotoUpload
+                          ticketId={ticket.id}
+                          photoType="completion"
+                          onUploaded={() => setLocallyUploaded((p) => [...p, 'completion'])}
+                        />
+                    }
+                  </div>
+                )}
+                {!canSubmit && (
+                  <p className="text-xs text-amber-600">
+                    📷 {ticket.isInspection
+                      ? 'Add a before photo and an after photo to submit'
+                      : 'Add a completion photo to submit'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Action buttons */}
+          <div className="pt-2 border-t space-y-2">
+            {ticket.status === 'open' && (
+              <button
+                onClick={() => handleTransition('in_progress')}
+                disabled={transition.isPending}
+                className="w-full bg-blue-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+              >
+                {transition.isPending ? 'Starting…' : t('ticket.startTask')}
+              </button>
+            )}
+            {ticket.status === 'in_progress' && (
+              <button
+                onClick={() => handleTransition('needs_review')}
+                disabled={!canSubmit || transition.isPending}
+                className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors ${
+                  canSubmit
+                    ? 'bg-green-600 text-white hover:bg-green-700'
+                    : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                } disabled:opacity-60`}
+              >
+                {transition.isPending ? 'Submitting…' : t('ticket.submitForReview')}
+              </button>
+            )}
+            {transitionError && (
+              <p className="text-sm text-red-500 text-center">{transitionError}</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Ticket card (click to open modal) ─────────────────────────────────────
+function TicketCard({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
+  const icon = AREA_ICONS[ticket.area?.toLowerCase()] ?? AREA_ICONS.default;
+
+  const severityStrip: Record<string, string> = {
+    minor: 'border-l-4 border-green-400',
+    needs_fix_today: 'border-l-4 border-yellow-400',
+    immediate_interrupt: 'border-l-4 border-red-500',
+  };
+
+  return (
+    <div
+      className={`bg-white rounded-xl shadow-sm p-4 cursor-pointer hover:shadow-md transition-shadow active:bg-gray-50 ${severityStrip[ticket.severity] ?? ''}`}
+      onClick={onOpen}
+    >
+      <div className="flex items-center gap-3">
         <span className="text-3xl">{icon}</span>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
             <h3 className="font-semibold text-gray-900 truncate">{ticket.title}</h3>
             <SeverityBadge severity={ticket.severity} />
-            {ticket.isRepeatIssue && (
-              <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">⚠️ Repeat</span>
-            )}
           </div>
           <StatusChip status={ticket.status} />
           <p className="text-sm text-gray-500 mt-1 truncate">{ticket.area} › {ticket.category}</p>
@@ -90,69 +254,19 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
               </span>
             )}
           </div>
+          {ticket.photos.length > 0 && (
+            <p className="text-xs text-green-600 mt-1">
+              📷 {ticket.photos.length} photo{ticket.photos.length !== 1 ? 's' : ''} uploaded
+            </p>
+          )}
         </div>
-      </div>
-
-      <div className="mt-3 space-y-2">
-        {ticket.status === 'open' && (
-          <button
-            onClick={() => handleTransition('in_progress')}
-            disabled={transition.isPending}
-            className="w-full bg-blue-600 text-white py-2 px-3 rounded-lg text-sm font-medium disabled:opacity-50"
-          >
-            {t('ticket.startTask')}
-          </button>
-        )}
-
-        {ticket.status === 'in_progress' && (
-          <>
-            {/* Photo upload section */}
-            <div className="space-y-1.5 pt-1">
-              {ticket.isInspection ? (
-                <>
-                  {hasBefore
-                    ? <p className="text-xs text-green-600 font-medium">✓ Before photo added</p>
-                    : <PhotoUpload ticketId={ticket.id} photoType="before" onUploaded={() => setLocallyUploaded((p) => [...p, 'before'])} />
-                  }
-                  {hasAfter
-                    ? <p className="text-xs text-green-600 font-medium">✓ After photo added</p>
-                    : <PhotoUpload ticketId={ticket.id} photoType="after" onUploaded={() => setLocallyUploaded((p) => [...p, 'after'])} />
-                  }
-                </>
-              ) : (
-                hasCompletion
-                  ? <p className="text-xs text-green-600 font-medium">✓ Photo added</p>
-                  : <PhotoUpload ticketId={ticket.id} photoType="completion" onUploaded={() => setLocallyUploaded((p) => [...p, 'completion'])} />
-              )}
-              {!canSubmit && (
-                <p className="text-xs text-amber-600">
-                  📷 {ticket.isInspection ? 'Add a before & after photo to submit' : 'Add a photo to submit'}
-                </p>
-              )}
-            </div>
-
-            <button
-              onClick={() => handleTransition('needs_review')}
-              disabled={!canSubmit || transition.isPending}
-              className={`w-full py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
-                canSubmit
-                  ? 'bg-green-600 text-white hover:bg-green-700'
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-              } disabled:opacity-60`}
-            >
-              {transition.isPending ? 'Submitting…' : t('ticket.submitForReview')}
-            </button>
-          </>
-        )}
-
-        {transitionError && (
-          <p className="text-xs text-red-500">{transitionError}</p>
-        )}
+        <span className="text-gray-300 text-xl flex-shrink-0">›</span>
       </div>
     </div>
   );
 }
 
+// ── Severity sort ──────────────────────────────────────────────────────────
 const SEVERITY_RANK: Record<string, number> = {
   immediate_interrupt: 0,
   needs_fix_today: 1,
@@ -162,11 +276,14 @@ const SEVERITY_RANK: Record<string, number> = {
 function isToday(dateStr: string) {
   const d = new Date(dateStr);
   const now = new Date();
-  return d.getFullYear() === now.getFullYear() &&
+  return (
+    d.getFullYear() === now.getFullYear() &&
     d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
+    d.getDate() === now.getDate()
+  );
 }
 
+// ── Main page ──────────────────────────────────────────────────────────────
 export function EmployeeDashboard() {
   const { t, i18n } = useTranslation();
   const { user, logout } = useAuth();
@@ -174,6 +291,10 @@ export function EmployeeDashboard() {
   const { data: scoreData } = useScore(user?.id ?? '');
   const [acknowledgedInterrupts, setAcknowledgedInterrupts] = useState<Set<string>>(new Set());
   const [todayOnly, setTodayOnly] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  // Always bind modal to the live ticket from the query so photos refresh automatically
+  const selectedTicket = selectedId ? tickets.find((t) => t.id === selectedId) ?? null : null;
 
   const urgentTicket = tickets.find(
     (t) =>
@@ -183,13 +304,8 @@ export function EmployeeDashboard() {
       !acknowledgedInterrupts.has(t.id)
   );
 
-  function acknowledgeInterrupt(id: string) {
-    setAcknowledgedInterrupts((prev) => new Set([...prev, id]));
-  }
-
   const activeTickets = tickets.filter((t) => t.status !== 'closed' && t.status !== 'skipped');
 
-  // Sort: severity rank first, then nearest dueAt (null last)
   const sorted = [...activeTickets].sort((a, b) => {
     const sr = (SEVERITY_RANK[a.severity] ?? 2) - (SEVERITY_RANK[b.severity] ?? 2);
     if (sr !== 0) return sr;
@@ -199,7 +315,6 @@ export function EmployeeDashboard() {
     return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
   });
 
-  // "Today only" filter: urgent severity OR dueAt falls on today
   const displayed = todayOnly
     ? sorted.filter(
         (t) =>
@@ -212,11 +327,17 @@ export function EmployeeDashboard() {
   return (
     <>
       {urgentTicket && (
-        <InterruptAlert ticket={urgentTicket} onAcknowledge={() => acknowledgeInterrupt(urgentTicket.id)} />
+        <InterruptAlert
+          ticket={urgentTicket}
+          onAcknowledge={() => setAcknowledgedInterrupts((prev) => new Set([...prev, urgentTicket.id]))}
+        />
+      )}
+
+      {selectedTicket && (
+        <EmployeeTicketModal ticket={selectedTicket} onClose={() => setSelectedId(null)} />
       )}
 
       <div className="min-h-screen bg-gray-50">
-        {/* Header */}
         <header className="bg-white shadow-sm px-4 py-3 flex items-center justify-between">
           <div>
             <h1 className="font-bold text-gray-900">{user?.name}</h1>
@@ -235,13 +356,13 @@ export function EmployeeDashboard() {
         </header>
 
         <div className="p-4 space-y-4 max-w-2xl mx-auto">
-          {/* Score gauge */}
           {scoreData?.latest && <ScoreGauge score={scoreData.latest.totalScore} />}
 
-          {/* Today toggle */}
           {activeTickets.length > 0 && (
             <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500">{activeTickets.length} task{activeTickets.length !== 1 ? 's' : ''}</span>
+              <span className="text-sm text-gray-500">
+                {activeTickets.length} task{activeTickets.length !== 1 ? 's' : ''}
+              </span>
               <button
                 onClick={() => setTodayOnly((v) => !v)}
                 className={`text-sm font-medium px-3 py-1 rounded-full border transition-colors ${
@@ -264,7 +385,7 @@ export function EmployeeDashboard() {
           ) : (
             <div className="space-y-3">
               {displayed.map((ticket) => (
-                <TicketCard key={ticket.id} ticket={ticket} />
+                <TicketCard key={ticket.id} ticket={ticket} onOpen={() => setSelectedId(ticket.id)} />
               ))}
             </div>
           )}
