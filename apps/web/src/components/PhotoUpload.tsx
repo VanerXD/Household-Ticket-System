@@ -26,9 +26,7 @@ export function PhotoUpload({ ticketId, photoType, onUploaded }: Props) {
     formData.append('photoType', photoType);
 
     try {
-      const res = await client.post('/photos/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const res = await client.post('/photos/upload', formData);
       onUploaded?.(res.data.data.photo.url);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Upload failed';
