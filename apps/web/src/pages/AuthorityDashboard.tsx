@@ -77,6 +77,7 @@ export function AuthorityDashboard() {
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
 
   const employees = scoreSummaries as Employee[];
 
@@ -102,7 +103,11 @@ export function AuthorityDashboard() {
   }
 
   function handleTransition(id: string, status: string, note?: string) {
-    transition.mutate({ id, status, note });
+    transition.mutate({ id, status, note }, {
+      onSuccess: (updated) => {
+        if (selectedTicket?.id === id) setSelectedTicket((prev) => prev ? { ...prev, status: updated.status } : prev);
+      },
+    });
   }
 
   function handleCreate(e: React.FormEvent) {
@@ -201,7 +206,7 @@ export function AuthorityDashboard() {
                   </thead>
                   <tbody className="divide-y">
                     {sorted.map((ticket) => (
-                      <tr key={ticket.id} className="hover:bg-gray-50">
+                      <tr key={ticket.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => setSelectedTicket(ticket)}>
                         <td className="px-4 py-3">
                           <div>
                             <span className="font-medium text-gray-900">{ticket.title}</span>
@@ -223,7 +228,7 @@ export function AuthorityDashboard() {
                             </>
                           ) : <span className="text-gray-300">—</span>}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                           <div className="flex gap-2 flex-wrap">
                             {ticket.status === 'needs_review' && (
                               <>
@@ -492,6 +497,121 @@ export function AuthorityDashboard() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── TICKET DETAIL MODAL ── */}
+      {selectedTicket && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setSelectedTicket(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            {/* Header */}
+            <div className="flex items-start justify-between p-5 border-b">
+              <div className="flex-1 min-w-0 pr-4">
+                <h2 className="font-bold text-gray-900 text-base leading-snug">{selectedTicket.title}</h2>
+                <p className="text-xs text-gray-400 mt-0.5">{selectedTicket.area} › {selectedTicket.category}</p>
+              </div>
+              <button onClick={() => setSelectedTicket(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0">✕</button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* Badges */}
+              <div className="flex flex-wrap gap-2">
+                <StatusChip status={selectedTicket.status} />
+                <SeverityBadge severity={selectedTicket.severity} />
+                {selectedTicket.isRepeatIssue && (
+                  <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">⚠️ Repeat issue</span>
+                )}
+                {selectedTicket.isInspection && (
+                  <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">🔍 Inspection</span>
+                )}
+              </div>
+
+              {/* Description */}
+              {selectedTicket.description && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-1">Description</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{selectedTicket.description}</p>
+                </div>
+              )}
+
+              {/* Meta grid */}
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <p className="text-xs text-gray-400">Assigned to</p>
+                  <p className="font-medium text-gray-800">{selectedTicket.assignedUser?.name ?? '—'}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400">Created</p>
+                  <p className="font-medium text-gray-800">{formatDate(selectedTicket.createdAt)}</p>
+                </div>
+                {selectedTicket.dueAt && (
+                  <div>
+                    <p className="text-xs text-gray-400">Deadline</p>
+                    <p className={`font-medium ${formatTimeRemaining(selectedTicket.dueAt).color}`}>
+                      {formatDate(selectedTicket.dueAt)} · {formatTimeRemaining(selectedTicket.dueAt).text}
+                    </p>
+                  </div>
+                )}
+                {selectedTicket.closedAt && (
+                  <div>
+                    <p className="text-xs text-gray-400">Closed</p>
+                    <p className="font-medium text-gray-800">{formatDate(selectedTicket.closedAt)}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Photos */}
+              {selectedTicket.photos.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">Photos ({selectedTicket.photos.length})</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {selectedTicket.photos.map((photo) => (
+                      <div key={photo.id} className="relative">
+                        <img
+                          src={photo.url}
+                          alt={photo.photoType}
+                          className="w-full h-36 object-cover rounded-lg border border-gray-200"
+                        />
+                        <span className="absolute bottom-1 left-1 text-xs bg-black/60 text-white px-1.5 py-0.5 rounded capitalize">
+                          {photo.photoType}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Actions */}
+              {(selectedTicket.status === 'needs_review' || user?.role === 'mother') && (
+                <div className="flex gap-2 flex-wrap pt-1 border-t">
+                  {selectedTicket.status === 'needs_review' && (
+                    <>
+                      <button
+                        onClick={() => { handleTransition(selectedTicket.id, 'closed'); setSelectedTicket(null); }}
+                        className="flex-1 bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700"
+                      >
+                        {t('ticket.close')}
+                      </button>
+                      <button
+                        onClick={() => { handleTransition(selectedTicket.id, 'in_progress', 'rejected'); setSelectedTicket(null); }}
+                        className="flex-1 bg-red-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-600"
+                      >
+                        {t('ticket.reject')}
+                      </button>
+                    </>
+                  )}
+                  {user?.role === 'mother' && (
+                    <button
+                      onClick={() => { if (confirm('Delete this ticket permanently?')) { deleteTicket.mutate(selectedTicket.id); setSelectedTicket(null); } }}
+                      className="px-4 bg-gray-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
+                    >
+                      🗑 Delete
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

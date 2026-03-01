@@ -5,6 +5,7 @@ export interface Ticket {
   id: string;
   title: string;
   description: string;
+  closedAt?: string;
   status: string;
   severity: 'minor' | 'needs_fix_today' | 'immediate_interrupt';
   isInspection: boolean;
