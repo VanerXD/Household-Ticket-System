@@ -29,8 +29,9 @@ export function PhotoUpload({ ticketId, photoType, onUploaded }: Props) {
       const res = await client.post('/photos/upload', formData);
       onUploaded?.(res.data.data.photo.url);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Upload failed';
-      setError(msg);
+      const axiosMsg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      const msg = axiosMsg ?? (err instanceof Error ? err.message : 'Upload failed');
+      setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setUploading(false);
     }
