@@ -59,8 +59,12 @@ JWT is stored in an **httpOnly cookie** (not localStorage) to protect against XS
 
 ---
 
-### File Storage — Cloudinary (originally S3/MinIO)
+### File Storage — Cloudinary with Base64 Fallback
 Initially designed for AWS S3 / Cloudflare R2 / MinIO (Docker locally). Switched to Cloudinary on user request. Cloudinary's free tier is sufficient, the SDK is simpler (no presigned URLs, no bucket config), and URLs are public CDN links by default. The `s3Key` field in `TicketPhoto` now stores the Cloudinary `public_id` — the field name is a minor inaccuracy but schema migrations have a cost, so it was left as-is.
+
+A fallback was added: when `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` are all empty, photos are base64-encoded and stored as `data:image/jpeg;base64,...` directly in the `TicketPhoto.url` column. The frontend renders data URLs identically to CDN URLs. This removes the hard dependency on an external service for local dev and bare deployments.
+
+**Critical bug fixed:** `PhotoUpload.tsx` was manually setting `Content-Type: multipart/form-data` on the Axios request. This stripped the `boundary` parameter that multer requires to parse the multipart body (`multipart/form-data; boundary=----XYZ`). The result was multer receiving a malformed request and rejecting every upload silently. Fix: remove the manual header entirely — Axios sets the correct Content-Type with boundary automatically when passed a `FormData` object.
 
 ---
 
@@ -101,12 +105,28 @@ This is a pure SPA — no server-side rendering needed. Vite gives fast HMR in d
 | API env vars missing on Railway | Postgres plugin not linked to API service | Linked plugin via Railway Variables tab |
 | Railway not auto-deploying on push | Watch paths set to `apps/api/**` only | Changed to `**` |
 | dotenv not finding `.env` in monorepo | CWD when `tsx` runs from `apps/api` is not repo root | Copied `.env` to `apps/api/.env` |
+| Railway deploys taking 4+ minutes | `npx prisma db seed` in start command ran bcrypt on every deploy | Removed seed from start command; seed is a one-time manual step |
+| Photo upload silently failing | `Content-Type: multipart/form-data` set manually, stripping the boundary parameter multer needs | Removed manual header; Axios sets it correctly with boundary when passed FormData |
+| Employee couldn't see tickets created for them | Ticket created without `assignedUserId` (unassigned) — employees only see tickets assigned to their ID | Employee dashboard simplified to show all assigned tickets in a flat list; unassigned tickets remain authority-visible only |
 
 ---
 
 ## Scoring Model Reflections
 
-The 40/30/20/10 weighting (Quality → Consistency → Speed → Volume) encodes a clear value hierarchy: doing work well matters more than doing it fast, and doing it reliably matters more than doing a lot of it. The pure-function design of `scoringEngine.ts` means it can be tested exhaustively without a database or server running — 47 unit tests validate edge cases including negative scores, missing deadlines, and zero-skip bonuses.
+The original 40/30/20/10 weighting (Quality → Consistency → Speed → Volume) was correct in intent but opaque in practice — employees couldn't understand why their score was what it was, and managers couldn't explain it either. The model was simplified to a flat-penalty system: base 100, −10 per rejection, −5 per skip, −3 per late day, +5 perfect bonus. The scoring engine remained a pure function and test count grew from 47 to 52. The key lesson: a scoring model that no one understands provides no behavioral incentive — transparency matters more than mathematical sophistication at this scale.
+
+---
+
+## UI Iteration Notes
+
+### Employee Dashboard — Simplified to Flat List
+The original employee dashboard grouped tasks into frequency columns (daily, weekly, monthly, one-time). This added visual complexity that didn't help low-literacy users. Replaced with a single flat list sorted by urgency (immediate_interrupt → needs_fix_today → minor) then nearest deadline. A "Today only" toggle filters to tasks due today or urgent severity. Simpler = faster to scan on a phone.
+
+### Authority Dashboard — Click-to-Detail Modal
+The ticket table previously required navigating to a separate page to see full ticket info and photos. Added an inline modal: clicking any row opens a panel with the full description, all metadata, photo grid with type labels (before/after/completion), and action buttons (Close/Reject/Delete). Action buttons in the table itself use `stopPropagation` so they still work without opening the modal.
+
+### Weekly Report — Simplified Penalty Columns
+The employee breakdown table previously showed "Quality Pen.", "Consist. Pen.", "Total Pen." columns tied to the old scoring model. Updated to show Rejected, Skipped, Late Days, Bonus, and Score Impact — each count shows the deduction inline (e.g. "2 (−20)") so the connection between events and points is immediate.
 
 ---
 
