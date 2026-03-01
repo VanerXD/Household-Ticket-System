@@ -1,6 +1,6 @@
 # Household Accountability & Inspection System
 
-A production-quality enforcement and accountability system for a private household. Tracks recurring and one-off tasks (tickets), enforces explicit lifecycle transitions, requires photo evidence for completion, and scores domestic employees on Quality → Consistency → Speed → Volume.
+A production-quality enforcement and accountability system for a private household. Tracks recurring and one-off tasks (tickets), enforces explicit lifecycle transitions, requires photo evidence for completion, and scores domestic employees on a flat-penalty model.
 
 ---
 
@@ -62,30 +62,28 @@ Recurring only: Open → Skipped / In Progress → Skipped
 
 ### Severity Levels
 
-| Level | Color | Penalty Multiplier | Behavior |
-|---|---|---|---|
-| `minor` | Green | 1× | Normal flow, 48h deadline |
-| `needs_fix_today` | Yellow | 2× | Pinned to top of dashboard, 8h deadline |
-| `immediate_interrupt` | Red | 4× | Full-screen overlay + vibration on employee UI, 2h deadline |
-
-Only authority roles can assign `immediate_interrupt` severity.
+| Level | Color | Behavior |
+|---|---|---|
+| `minor` | Green | Normal flow, 48h deadline |
+| `needs_fix_today` | Yellow | Pinned to top of employee dashboard, 8h deadline |
+| `immediate_interrupt` | Red | Full-screen overlay + vibration on employee UI, 2h deadline, authority-only assignment |
 
 ---
 
 ### Scoring Model
 
-Employees are scored weekly across four dimensions:
+Each employee starts at **100** per period. Flat penalties:
 
-| Dimension | Weight | Formula |
-|---|---|---|
-| Quality | 40% | Base 100 − (15 × severity multiplier per rejection) − (10 × multiplier per failed inspection) |
-| Consistency | 30% | Base 100 − (50 ÷ total recurring per skip) + 10 bonus for zero skips |
-| Speed | 20% | 100 if on time, −5 per hour over deadline (floor −100) |
-| Volume | 10% | (tickets completed by user) ÷ (max completed by any user) × 100 |
+| Event | Points |
+|---|---|
+| Work rejected (needs_review → in_progress) | −10 per rejection |
+| Recurring task skipped | −5 per skip |
+| Task submitted late | −3 per day late |
+| Perfect period (zero violations) | +5 bonus |
 
-`total = (quality × 0.40) + (consistency × 0.30) + (speed × 0.20) + (volume × 0.10)`
+`total = 100 − (rejections × 10) − (skips × 5) − (daysLate × 3) + bonus`
 
-Scores can go negative. The scoring engine is a pure TypeScript function with zero framework imports — fully unit-tested.
+Scores can go negative — no floor. The scoring engine is a pure TypeScript function with zero framework imports — fully unit-tested (52 passing tests).
 
 ---
 
@@ -101,7 +99,7 @@ Scores can go negative. The scoring engine is a pure TypeScript function with ze
 ### Weekly Report (Authority Only)
 
 - Summary: Open / In Progress / Closed / Skipped / Reopened ticket counts
-- Per-employee breakdown: completions, skips, rejections, quality penalty, consistency penalty, total penalty
+- Per-employee breakdown: completions, rejections (−10 ea), skips (−5 ea), late days (−3/day), bonus, net score impact
 - Repeat issues: tickets in the same area + category as one closed within the last 7 days
 - Trends & patterns: overdue tickets, employees with zero completions, most penalized employee, problem area hot spots
 
@@ -112,7 +110,8 @@ Scores can go negative. The scoring engine is a pure TypeScript function with ze
 - All UI copy uses `react-i18next` — no hardcoded English strings in JSX
 - Language preference persisted to `localStorage`
 - Employee dashboard: large icon cards, color strip per severity, score gauge — no dense tables
-- Authority dashboard: sortable table with filters, scores tab, recurring template management
+- Authority dashboard: sortable table with filters, click-row detail modal (description + photos), team tab, scores tab
+- Employee dashboard: flat sorted list (urgency → deadline), "Today only" toggle
 - `immediate_interrupt` triggers a full-screen `<InterruptAlert>` overlay with `navigator.vibrate`
 
 ---
@@ -166,22 +165,22 @@ Each tool re-verifies the caller's role server-side. Responses are brief human s
 │    tokenCleanupCron (daily 02:00) — purge expired JWTs      │
 └────────────┬──────────────────────────┬─────────────────────┘
              │                          │
-┌────────────▼────────┐     ┌───────────▼──────────┐
-│  PostgreSQL 16       │     │  Cloudinary          │
-│  (Railway managed)   │     │  (photo storage)     │
-│                      │     │  public_id → s3Key   │
-│  8 models:           │     └──────────────────────┘
-│  User                │
-│  Ticket              │     ┌──────────────────────┐
-│  TicketPhoto         │     │  Anthropic API       │
-│  TicketAuditLog*     │     │  claude-haiku-4-5    │
-│  RecurringTemplate   │     │  (chat interface)    │
-│  RecurringInstance   │     └──────────────────────┘
-│  ScoreRecord         │
-│  RevokedToken        │
-│                      │
-│  * immutable forever │
-│    no cascade delete │
+┌────────────▼────────┐     ┌───────────▼──────────────────────┐
+│  PostgreSQL 16       │     │  Photo storage (two modes)        │
+│  (Railway managed)   │     │                                   │
+│                      │     │  Cloudinary (if env vars set):    │
+│  8 models:           │     │    upload_stream → CDN URL stored │
+│  User                │     │                                   │
+│  Ticket              │     │  Base64 fallback (default):       │
+│  TicketPhoto         │     │    data:image/jpeg;base64,...     │
+│  TicketAuditLog*     │     │    stored in TicketPhoto.url      │
+│  RecurringTemplate   │     └───────────────────────────────────┘
+│  RecurringInstance   │
+│  ScoreRecord         │     ┌──────────────────────┐
+│  RevokedToken        │     │  Anthropic API       │
+│                      │     │  claude-sonnet-4-6   │
+│  * immutable forever │     │  (chat interface)    │
+│    no cascade delete │     └──────────────────────┘
 └─────────────────────┘
 ```
 
@@ -222,17 +221,17 @@ Each tool re-verifies the caller's role server-side. Responses are brief human s
 │       └── contexts/AuthContext.tsx
 ├── packages/domain/src/
 │   ├── ticketStateMachine.ts      # Pure state machine, TicketTransitionError
-│   ├── scoringEngine.ts           # Pure scoring function, 40/30/20/10 weights
+│   ├── scoringEngine.ts           # Pure scoring function, flat-penalty model
 │   ├── repeatIssueDetector.ts     # Pure repeat-issue detection, 7-day window
-│   └── __tests__/                 # 47 Vitest unit tests (all passing)
+│   └── __tests__/                 # 52 Vitest unit tests (all passing)
 ├── prisma/
 │   ├── schema.prisma              # 8 models, 5 enums
 │   ├── migrations/                # Committed migration files
 │   └── seed.ts                    # 6 users, 2 templates, 5 sample tickets
 ├── docs/
-│   └── architecture.md            # Architectural brief
-├── CLAUDE.md                      # Project spec and instructions
-├── LEARNING.md                    # Architecture decisions and lessons learned
+│   ├── architecture.md            # Design decisions, tradeoffs, scaling notes
+│   └── META_PROMPT.md             # Claude Code initialization prompt
+├── CLAUDE.md                      # Project spec and domain rules
 ├── railway.json                   # Railway build + deploy config
 ├── vercel.json                    # Vercel build + SPA rewrites
 └── docker-compose.yml             # PostgreSQL 16 + MinIO (local dev)
@@ -264,5 +263,5 @@ pnpm test
 **Environment variables** — copy `.env.example` to `.env` and fill in:
 - `DATABASE_URL` — Postgres connection string
 - `JWT_SECRET` — 32+ char random string
-- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` — from Cloudinary dashboard
-- `ANTHROPIC_API_KEY` — from console.anthropic.com
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` — optional; if set, photos are uploaded to Cloudinary. If absent, photos are stored as base64 data URLs in the database.
+- `ANTHROPIC_API_KEY` — from console.anthropic.com (required for chat interface)
