@@ -174,7 +174,6 @@ export function AuthorityDashboard() {
       <header className="bg-white shadow-sm px-6 py-3 flex items-center justify-between">
         <h1 className="font-bold text-lg text-gray-900">{t('app.title')}</h1>
         <div className="flex items-center gap-3">
-          <Link to="/report" className="text-sm text-blue-600 font-medium">{t('nav.report')}</Link>
           <Link to="/chat" className="text-sm text-blue-600 font-medium">{t('nav.chat')}</Link>
           <button
             onClick={() => i18n.changeLanguage(i18n.language === 'en' ? 'es' : 'en')}

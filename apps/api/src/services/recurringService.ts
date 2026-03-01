@@ -150,12 +150,67 @@ export async function createTemplate(data: {
     });
   }
 
+  // Immediately generate the first ticket instance so it appears today
+  await generateFirstInstance(template.id, template.createdById);
+
   return db.recurringTemplate.findUnique({
     where: { id: template.id },
     include: {
       createdBy: { select: { id: true, name: true } },
       assignedUser: { select: { id: true, name: true } },
       checklistItems: { orderBy: { order: 'asc' } },
+    },
+  });
+}
+
+/** Create the first ticket instance for a newly-created template right away. */
+async function generateFirstInstance(templateId: string, createdById: string): Promise<void> {
+  const template = await db.recurringTemplate.findUnique({
+    where: { id: templateId },
+    include: { checklistItems: { orderBy: { order: 'asc' } } },
+  });
+  if (!template) return;
+
+  const ticket = await prisma.ticket.create({
+    data: {
+      title: template.name,
+      description: template.description,
+      area: template.area,
+      category: template.category,
+      severity: template.severityDefault,
+      isInspection: template.isInspection ?? false,
+      status: 'open',
+      createdById,
+      assignedUserId: template.assignedUserId ?? undefined,
+      recurringTemplateId: template.id,
+    },
+  });
+
+  if (template.checklistItems?.length > 0) {
+    await db.ticketChecklistItem.createMany({
+      data: template.checklistItems.map((item: { text: string; order: number }) => ({
+        ticketId: ticket.id,
+        text: item.text,
+        order: item.order,
+      })),
+    });
+  }
+
+  await prisma.ticketAuditLog.create({
+    data: {
+      ticketId: ticket.id,
+      changedById: createdById,
+      fromStatus: null,
+      toStatus: 'open',
+      note: `Auto-generated from recurring template: ${template.name}`,
+    },
+  });
+
+  await prisma.recurringInstance.create({
+    data: {
+      templateId: template.id,
+      ticketId: ticket.id,
+      scheduledFor: new Date(),
     },
   });
 }

@@ -36,7 +36,10 @@ export function useCreateTemplate() {
       const res = await client.post('/recurring/templates', data);
       return res.data.data.template as RecurringTemplate;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['templates'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['templates'] });
+      qc.invalidateQueries({ queryKey: ['tickets'] }); // first instance is created immediately
+    },
   });
 }
 
