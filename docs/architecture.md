@@ -82,7 +82,7 @@ This runs **before** any transition map lookup. No code path can exit `closed`. 
 
 ### Simplified flat-penalty model
 
-The scoring system uses a base score of **100** with flat deductions. No weighted dimensions, no severity multipliers.
+The scoring system uses a base score of **100** with flat deductions. The domain scoring engine has no weighted dimensions and no severity multipliers.
 
 | Event | Points |
 |---|---|
@@ -108,6 +108,10 @@ A period with 10 rejections scores `100 − 100 = 0`, and further rejections pus
 ### Perfect bonus instead of positive quality events
 
 Rather than awarding points for individual good actions (which incentivizes gaming), the +5 bonus only applies when the entire period has zero violations. This rewards sustained reliability, not individual transactions.
+
+### Single scoring surface — `computeScore()` is the only formula
+
+Both the employee dashboard score (via `scoringService.ts`) and the weekly report (via `reports.ts`) call `computeScore()` from the domain package. There is one formula. The weekly report's "Score Impact" column is derived as `computeScore().total − 100` — the net change for the period without the base score — so numbers are always comparable across all views.
 
 ### Scoring engine is a pure function
 
@@ -197,14 +201,10 @@ The employee dashboard currently relies on React Query's poll interval to detect
 
 Photos are currently stored as base64 data URLs in the `TicketPhoto.url` column (see Photo Storage section below). This works at household scale but has limits: the DB grows with every photo, and large images slow down the tickets query. Migrating to Cloudinary or S3 would offload binary data to dedicated storage, return CDN-hosted URLs, and keep the DB lean. The `photoService.ts` already has the Cloudinary path ready — it just needs the three env vars set.
 
-### 3. Recurring template management UI
+### 3. Penalty history timeline on employee dashboard
 
-The authority dashboard has full ticket management but no UI for creating or editing recurring templates. Adding a "Templates" tab with a create/edit/deactivate form would allow household managers to configure recurring tasks without database access. The API endpoints (`POST/PATCH /api/recurring/templates`) are already built.
+The `TicketAuditLog` contains all rejection events, but there is no UI showing employees their penalty history over time. A timeline view (rejection → which ticket → score impact) would make the scoring system transparent and give employees actionable feedback rather than just a final number. All the data is already present; this is a pure frontend addition.
 
-### 4. Penalty history timeline on employee dashboard
-
-The `TicketAuditLog` contains all rejection events, but there is no UI showing employees their penalty history over time. A timeline view (rejection → which ticket → score impact) would make the scoring system transparent and give employees actionable feedback rather than just a final number.
-
-### 5. PWA with push notifications
+### 4. PWA with push notifications
 
 Adding a `manifest.json` and service worker would allow the app to be installed on employees' home screens and receive push notifications for `immediate_interrupt` tickets even when the browser is closed. Combined with SSE, this fully covers the "interrupt" surface for mobile-primary household workers.

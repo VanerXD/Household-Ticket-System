@@ -34,6 +34,8 @@ export interface TicketHistory {
 
   openedAt: Date;
   submittedAt?: Date;
+  /** If set, used as the lateness deadline instead of openedAt + DEADLINE_MS[severity] */
+  dueAt?: Date;
 
   events: TicketEventType[];
   wasSkipped: boolean;
@@ -46,6 +48,7 @@ export interface ScoreBreakdown {
   speed: number;       // lateness deductions (0 or negative)
   volume: number;      // perfect-period bonus (0 or +5)
   total: number;       // 100 + quality + consistency + speed + volume
+  daysLate: number;    // total calendar days late across all tickets (for display)
 }
 
 // Deadline for each severity (ms) — used for speed penalty
@@ -94,14 +97,17 @@ export function computeScore(input: ScoringInput): ScoreBreakdown {
   const consistency = consistencyLoss > 0 ? -consistencyLoss : 0;
 
   // Speed: -3 per calendar day over the severity deadline × severity multiplier
+  // If a ticket has an explicit dueAt, use that as the deadline; otherwise openedAt + DEADLINE_MS[severity]
   let totalLatePenalty = 0;
   let totalDaysLate = 0;
   for (const ticket of tickets) {
     if (!ticket.submittedAt) continue;
-    const deadline = DEADLINE_MS[ticket.severity];
-    const elapsed = ticket.submittedAt.getTime() - ticket.openedAt.getTime();
-    if (elapsed > deadline) {
-      const daysLate = Math.ceil((elapsed - deadline) / (24 * 60 * 60 * 1000));
+    const deadlineAt = ticket.dueAt
+      ? ticket.dueAt
+      : new Date(ticket.openedAt.getTime() + DEADLINE_MS[ticket.severity]);
+    const overMs = ticket.submittedAt.getTime() - deadlineAt.getTime();
+    if (overMs > 0) {
+      const daysLate = Math.ceil(overMs / (24 * 60 * 60 * 1000));
       totalDaysLate += daysLate;
       totalLatePenalty += daysLate * 3 * SEVERITY_MULT[ticket.severity];
     }
@@ -118,5 +124,5 @@ export function computeScore(input: ScoringInput): ScoreBreakdown {
 
   const total = 100 + quality + consistency + speed + volume;
 
-  return { quality, consistency, speed, volume, total };
+  return { quality, consistency, speed, volume, total, daysLate: totalDaysLate };
 }

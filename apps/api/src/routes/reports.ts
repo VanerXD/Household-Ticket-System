@@ -2,15 +2,10 @@ import { Router, Request, Response } from 'express';
 import { authenticate } from '../middleware/auth';
 import { requireRole } from '../middleware/rbac';
 import { prisma } from '../lib/prisma';
+import { computeScore } from '@household/domain';
+import type { TicketHistory, TicketEventType, Severity } from '@household/domain';
 
 const router = Router();
-
-// Severity-based deadline in ms — matches the scoring engine
-const DEADLINE_MS: Record<string, number> = {
-  immediate_interrupt: 2  * 60 * 60 * 1000,
-  needs_fix_today:     8  * 60 * 60 * 1000,
-  minor:               48 * 60 * 60 * 1000,
-};
 
 // GET /api/reports/weekly?weekOffset=0
 router.get(
@@ -40,96 +35,80 @@ router.get(
       }),
     ]);
 
-    // --- Per-employee stats using simplified scoring rules ---
+    // --- Per-employee stats via domain computeScore() (single source of truth) ---
     const employees = await prisma.user.findMany({
       where: { role: 'employee' },
       select: { id: true, name: true, specialty: true },
     });
 
-    // Severity multipliers — matches scoringEngine.ts
-    const SEVERITY_MULT: Record<string, number> = {
-      minor: 1, needs_fix_today: 2, immediate_interrupt: 4,
-    };
-
     const employeeStats = await Promise.all(
       employees.map(async (emp) => {
-        const empFilter = { ...periodFilter, assignedUserId: emp.id };
+        // Fetch all tickets for this employee this period, with audit logs
+        const tickets = await prisma.ticket.findMany({
+          where: { assignedUserId: emp.id, createdAt: { gte: weekStart, lt: weekEnd } },
+          include: { auditLogs: { orderBy: { createdAt: 'asc' } } },
+        });
 
-        const [empOpen, empClosed, rejectedLogs, skippedTickets, submittedTickets] = await Promise.all([
-          prisma.ticket.count({ where: { ...empFilter, status: 'open' } }),
-          prisma.ticket.count({ where: { ...empFilter, status: 'closed' } }),
-          // Rejections with ticket severity for weighted penalties
-          prisma.ticketAuditLog.findMany({
-            where: {
-              fromStatus: 'needs_review',
-              toStatus: 'in_progress',
-              createdAt: { gte: weekStart, lt: weekEnd },
-              ticket: { assignedUserId: emp.id },
-            },
-            select: { ticket: { select: { severity: true } } },
-          }),
-          // Skipped tickets with severity
-          prisma.ticket.findMany({
-            where: { ...empFilter, status: 'skipped' },
-            select: { severity: true },
-          }),
-          // Tickets submitted (needs_review) this period — used for lateness, not closedAt
-          (prisma as any).ticket.findMany({
-            where: {
-              assignedUserId: emp.id,
-              submittedAt: { gte: weekStart, lt: weekEnd },
-            },
-            select: { severity: true, createdAt: true, dueAt: true, submittedAt: true },
-          }),
-        ]);
-
-        // Severity-weighted penalty: −10 × multiplier per rejection
-        const qualityPenalty = rejectedLogs.reduce(
-          (sum, log) => sum + 10 * (SEVERITY_MULT[log.ticket.severity] ?? 1), 0
-        );
-
-        // Severity-weighted penalty: −5 × multiplier per skipped recurring task
-        const consistencyPenalty = skippedTickets.reduce(
-          (sum, t) => sum + 5 * (SEVERITY_MULT[t.severity] ?? 1), 0
-        );
-
-        // Severity-weighted lateness: −3 × multiplier per day late at submission time
-        let daysLate = 0;
-        let latePenalty = 0;
-        for (const ticket of submittedTickets) {
-          if (!ticket.submittedAt) continue;
-          const effectiveDeadline = ticket.dueAt
-            ? ticket.dueAt.getTime()
-            : ticket.createdAt.getTime() + (DEADLINE_MS[ticket.severity] ?? DEADLINE_MS.minor);
-          const elapsed = ticket.submittedAt.getTime();
-          if (elapsed > effectiveDeadline) {
-            const days = Math.ceil((elapsed - effectiveDeadline) / (24 * 60 * 60 * 1000));
-            daysLate   += days;
-            latePenalty += days * 3 * (SEVERITY_MULT[ticket.severity] ?? 1);
+        // Build TicketHistory[] — same shape as scoringService.ts
+        const history: TicketHistory[] = tickets.map((ticket) => {
+          const events: TicketEventType[] = [];
+          for (const log of ticket.auditLogs) {
+            if (log.fromStatus === 'needs_review' && log.toStatus === 'in_progress') {
+              events.push('rejection');
+            }
           }
-        }
+          if (ticket.status === 'closed' || ticket.status === 'needs_review') {
+            events.push('completed');
+          }
+          if (ticket.status === 'skipped') {
+            events.push('skipped');
+          }
+          const submittedLog = ticket.auditLogs.find((l) => l.toStatus === 'needs_review');
+          return {
+            id: ticket.id,
+            severity: ticket.severity as Severity,
+            isRecurring: !!ticket.recurringTemplateId,
+            isInspection: ticket.isInspection,
+            openedAt: ticket.createdAt,
+            submittedAt: submittedLog?.createdAt,
+            dueAt: ticket.dueAt ?? undefined,
+            events,
+            wasSkipped: ticket.status === 'skipped',
+          };
+        });
 
-        const totalPenalty = qualityPenalty + consistencyPenalty + latePenalty;
+        // Single call to the canonical scoring engine
+        const breakdown = computeScore({
+          tickets: history,
+          period: { start: weekStart, end: weekEnd },
+          completedCount: 0,
+          maxCompletedByAnyUser: 0,
+        });
 
-        // Perfect-period bonus: +5 if work was done and zero violations
-        const empSkipped = skippedTickets.length;
-        const hasWork   = empClosed > 0 || empOpen > 0 || empSkipped > 0;
-        const isPerfect = hasWork && totalPenalty === 0;
-        const bonus     = isPerfect ? 5 : 0;
+        // Derive display counts from the history
+        const rejected = history.reduce((n, t) => n + t.events.filter((e) => e === 'rejection').length, 0);
+        const skipped  = history.filter((t) => t.wasSkipped).length;
+        const closed   = tickets.filter((t) => t.status === 'closed').length;
+        const open     = tickets.filter((t) => t.status === 'open').length;
+
+        const qualityPenalty     = Math.abs(breakdown.quality);
+        const consistencyPenalty = Math.abs(breakdown.consistency);
+        const latePenalty        = Math.abs(breakdown.speed);
+        const totalPenalty       = qualityPenalty + consistencyPenalty + latePenalty;
 
         return {
           user: emp,
-          open: empOpen,
-          closed: empClosed,
-          skipped: empSkipped,
-          rejected: rejectedLogs.length,
-          daysLate,
+          open,
+          closed,
+          skipped,
+          rejected,
+          daysLate: breakdown.daysLate,
           qualityPenalty,
           consistencyPenalty,
           latePenalty,
           totalPenalty,
-          bonus,
-          scoreImpact: bonus - totalPenalty,
+          bonus: breakdown.volume,
+          scoreImpact: breakdown.total - 100,
         };
       })
     );

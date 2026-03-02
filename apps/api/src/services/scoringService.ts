@@ -79,6 +79,7 @@ export async function computeAndSaveScore(userId: string, period: Period) {
       isInspection: ticket.isInspection,
       openedAt,
       submittedAt,
+      dueAt: ticket.dueAt ?? undefined,
       events,
       wasSkipped: ticket.status === 'skipped',
     };

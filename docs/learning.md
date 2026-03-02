@@ -13,7 +13,7 @@ A full line-by-line audit was conducted against every requirement in `CLAUDE.md`
 | Ticket Lifecycle | ✅ All transitions correct, closed is terminal, rejection path tracked |
 | Evidence Rules | ✅ Photo validation on needs_review, before+after enforced for inspections |
 | Severity Levels | ✅ Color coding, multipliers, deadlines, InterruptAlert overlay |
-| Scoring Model | ✅ Pure function, exact 40/30/20/10 weights, all formulas correct |
+| Scoring Model | ✅ Pure function with severity multipliers. Both employee dashboard and weekly report call `computeScore()` from the domain package — single source of truth |
 | Recurring Tasks | ✅ Templates, daily cron, skip logic, native `Role[]` Postgres array |
 | Data Models | ✅ All 8 models, no cascade delete on audit log, specialty display-only |
 | Architecture Principles | ✅ Thin routes, TicketTransitionError, audit on every transition |
@@ -23,7 +23,7 @@ A full line-by-line audit was conducted against every requirement in `CLAUDE.md`
 | Dummy Users | ✅ All 6 users with correct roles and credentials |
 | Chat Interface | ✅ 4 tools, role-scoped, bilingual, Haiku model |
 
-47 domain unit tests all pass (ticketStateMachine: 20, scoringEngine: 19, repeatIssueDetector: 8).
+52 domain unit tests all pass (ticketStateMachine: 20, scoringEngine: 24, repeatIssueDetector: 8).
 
 ---
 
@@ -108,12 +108,20 @@ This is a pure SPA — no server-side rendering needed. Vite gives fast HMR in d
 | Railway deploys taking 4+ minutes | `npx prisma db seed` in start command ran bcrypt on every deploy | Removed seed from start command; seed is a one-time manual step |
 | Photo upload silently failing | `Content-Type: multipart/form-data` set manually, stripping the boundary parameter multer needs | Removed manual header; Axios sets it correctly with boundary when passed FormData |
 | Employee couldn't see tickets created for them | Ticket created without `assignedUserId` (unassigned) — employees only see tickets assigned to their ID | Employee dashboard simplified to show all assigned tickets in a flat list; unassigned tickets remain authority-visible only |
+| Prisma client relations unknown on Railway at runtime | New schema relations (e.g. `ChecklistItem`, `TicketChecklistItem`) exist in `schema.prisma` and migrations run, but `prisma generate` is not called on Railway unless explicitly added to the build command — so the deployed client silently lacks the relation and throws at runtime | Added `npx prisma generate` to `railway.json` `buildCommand`; also refactored `generateTicketForTemplate` to accept data directly instead of re-fetching with `include: { checklistItems }` |
+| Employee "Submit Report" error showing raw i18n key | `description: z.string().min(1)` rejected empty string (employees skip optional notes); error message used `t('ticket.createError') \|\| fallback` but `t()` always returns a truthy string (the key itself) so the fallback never ran | Changed Zod schema to `z.string().default('')`; replaced broken i18n fallback with a plain string error message |
+| Chatbot required user ID for employee score lookup | `get_employee_score` tool expected a `userId` parameter; managers naturally type names ("What's Rosa's score?") not internal IDs | Added `userName` parameter; tool resolves name → ID via `prisma.user.findFirst({ where: { name: { contains: ..., mode: 'insensitive' } } })` |
+| Deleted recurring task remained visible in Recurring tab | `getTemplates()` fetched all templates regardless of `isActive`; soft-delete (`isActive: false`) was set but not filtered | Added `where: { isActive: true }` to `getTemplates()`; DELETE ticket route now also deactivates template when `recurringTemplateId` is set; `useDeleteTicket` invalidates both `tickets` and `templates` cache keys |
 
 ---
 
 ## Scoring Model Reflections
 
 The original 40/30/20/10 weighting (Quality → Consistency → Speed → Volume) was correct in intent but opaque in practice — employees couldn't understand why their score was what it was, and managers couldn't explain it either. The model was simplified to a flat-penalty system: base 100, −10 per rejection, −5 per skip, −3 per late day, +5 perfect bonus. The scoring engine remained a pure function and test count grew from 47 to 52. The key lesson: a scoring model that no one understands provides no behavioral incentive — transparency matters more than mathematical sophistication at this scale.
+
+### Scoring Formula — Unified via `computeScore()`
+
+An audit revealed that `reports.ts` had duplicated the scoring logic with its own inline formula. Both surfaces now call `computeScore()` from the domain package — one formula, one place to change. The weekly report's "Score Impact" column is `computeScore().total − 100` (net change for the period). `dueAt` support was added to `TicketHistory` so the engine respects explicit due dates when computing lateness, rather than always using `createdAt + DEADLINE_MS[severity]`.
 
 ---
 

@@ -256,7 +256,7 @@ pnpm db:seed
 # Start API (:4000) and Web (:5173) with hot reload
 pnpm dev
 
-# Run domain unit tests (47 tests)
+# Run domain unit tests (52 tests)
 pnpm test
 ```
 
