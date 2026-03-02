@@ -102,8 +102,10 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
   const { t } = useTranslation();
   const transition = useTransitionTicket();
   const toggleChecklist = useToggleChecklistItem();
+  const uploadVoice = useUploadVoiceMemo();
   const [locallyUploaded, setLocallyUploaded] = useState<string[]>([]);
   const [transitionError, setTransitionError] = useState<string | null>(null);
+  const [voiceBlob, setVoiceBlob] = useState<Blob | null>(null);
   // Optimistic local overrides for checklist: { itemId: checkedState }
   const [localChecked, setLocalChecked] = useState<Record<string, boolean>>({});
 
@@ -135,13 +137,20 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
 
   function handleTransition(status: string) {
     setTransitionError(null);
-    transition.mutate({ id: ticket.id, status }, {
+    // If a new voice recording exists, upload it before (or in parallel with) the transition
+    const doTransition = () => transition.mutate({ id: ticket.id, status }, {
       onSuccess: () => onClose(),
       onError: (err: unknown) => {
         const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
         setTransitionError(typeof msg === 'string' ? msg : 'Failed to update. Try again.');
       },
     });
+
+    if (voiceBlob && status === 'needs_review') {
+      uploadVoice.mutate({ ticketId: ticket.id, audioBlob: voiceBlob }, { onSettled: doTransition });
+    } else {
+      doTransition();
+    }
   }
 
   return (
@@ -310,6 +319,15 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
                       : 'Add a completion photo to submit'}
                   </p>
                 )}
+              </div>
+
+              {/* Voice note — optional, uploaded on submit */}
+              <div>
+                <p className="text-xs font-medium text-gray-500 uppercase mb-2">🎙️ Voice note (optional)</p>
+                {ticket.voiceMemoUrl && !voiceBlob
+                  ? <audio src={ticket.voiceMemoUrl} controls className="w-full h-8" />
+                  : <VoiceRecorder onRecorded={setVoiceBlob} />
+                }
               </div>
             </div>
           )}
