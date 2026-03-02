@@ -71,6 +71,7 @@ export function useDeleteTicket() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tickets'] });
+      qc.invalidateQueries({ queryKey: ['templates'] }); // recurring ticket deletion deactivates the template
     },
   });
 }

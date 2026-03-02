@@ -488,14 +488,8 @@ export function AuthorityDashboard() {
         {/* ── RECURRING TAB ── */}
         {tab === 'recurring' && (
           <>
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-sm text-gray-500">Recurring templates auto-generate new ticket instances on their schedule. Click a row to view or edit.</p>
-              <button
-                onClick={() => setShowCreate(true)}
-                className="bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-blue-700"
-              >
-                + New Recurring Task
-              </button>
+            <div className="mb-4">
+              <p className="text-sm text-gray-500">Recurring templates auto-generate new ticket instances on their schedule. Click a row to view or edit. To create a new recurring task, use the <strong>+ New Ticket</strong> button in the Tasks tab with the "Recurring task" toggle.</p>
             </div>
 
             {templatesLoading ? (

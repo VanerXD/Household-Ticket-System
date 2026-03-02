@@ -16,7 +16,7 @@ const router = Router();
 
 const createTicketSchema = z.object({
   title: z.string().min(1).max(255),
-  description: z.string().min(1),
+  description: z.string().default(''),
   area: z.string().min(1),
   category: z.string().min(1),
   severity: z.enum(['minor', 'needs_fix_today', 'immediate_interrupt']),
@@ -113,6 +113,16 @@ router.delete(
     await prisma.ticketAuditLog.deleteMany({ where: { ticketId: id } });
     await prisma.recurringInstance.deleteMany({ where: { ticketId: id } });
     await prisma.ticket.delete({ where: { id } });
+
+    // If this was a recurring instance, deactivate the template so no new instances
+    // are generated and it disappears from the Recurring tab
+    if (ticket.recurringTemplateId) {
+      await (prisma as any).recurringTemplate.update({
+        where: { id: ticket.recurringTemplateId },
+        data: { isActive: false },
+      });
+    }
+
     res.json({ success: true, data: { message: 'Ticket deleted' } });
   }
 );

@@ -329,7 +329,7 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
       },
       {
         onSuccess: onClose,
-        onError: () => setError(t('ticket.createError') || 'Failed to submit. Try again.'),
+        onError: () => setError('Failed to submit. Please try again.'),
       }
     );
   }

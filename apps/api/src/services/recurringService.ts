@@ -116,6 +116,7 @@ async function isTemplateDueToday(template: { id: string; frequency: string }): 
 
 export async function getTemplates() {
   return db.recurringTemplate.findMany({
+    where: { isActive: true },
     include: {
       createdBy: { select: { id: true, name: true, role: true } },
       assignedUser: { select: { id: true, name: true } },
