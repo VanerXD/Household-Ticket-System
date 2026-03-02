@@ -27,6 +27,7 @@ export interface Ticket {
   createdAt: string;
   dueAt?: string;
   submittedAt?: string;
+  voiceMemoUrl?: string;
 }
 
 export function useTickets(filters?: { status?: string; assignedUserId?: string; area?: string }) {
@@ -82,6 +83,21 @@ export function useToggleChecklistItem() {
     mutationFn: async ({ itemId, checked }: { itemId: string; checked: boolean }) => {
       const res = await client.patch(`/recurring/checklist/${itemId}`, { checked });
       return res.data.data.item;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['tickets'] });
+    },
+  });
+}
+
+export function useUploadVoiceMemo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ticketId, audioBlob }: { ticketId: string; audioBlob: Blob }) => {
+      const form = new FormData();
+      form.append('audio', audioBlob, 'voice-memo.webm');
+      const res = await client.post(`/tickets/${ticketId}/voice`, form);
+      return res.data.data;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tickets'] });

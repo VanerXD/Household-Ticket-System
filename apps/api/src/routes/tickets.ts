@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import multer from 'multer';
 import { authenticate } from '../middleware/auth';
 import { requireRole } from '../middleware/rbac';
 import {
@@ -13,6 +14,18 @@ import { prisma } from '../lib/prisma';
 import type { TicketStatus, Severity } from '@prisma/client';
 
 const router = Router();
+
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith('audio/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only audio files are allowed'));
+    }
+  },
+});
 
 const createTicketSchema = z.object({
   title: z.string().min(1).max(255),
@@ -154,5 +167,33 @@ router.patch('/:id/status', authenticate, async (req: Request, res: Response): P
     res.status(400).json({ success: false, error: message });
   }
 });
+
+// POST /api/tickets/:id/voice — attach a voice memo (base64 audio) to a ticket
+router.post(
+  '/:id/voice',
+  authenticate,
+  audioUpload.single('audio'),
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.file) {
+      res.status(400).json({ success: false, error: 'No audio file provided' });
+      return;
+    }
+
+    const ticket = await prisma.ticket.findUnique({ where: { id: req.params.id } });
+    if (!ticket) {
+      res.status(404).json({ success: false, error: 'Ticket not found' });
+      return;
+    }
+
+    const voiceMemoUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+
+    await prisma.ticket.update({
+      where: { id: req.params.id },
+      data: { voiceMemoUrl },
+    });
+
+    res.json({ success: true, data: { voiceMemoUrl } });
+  }
+);
 
 export default router;

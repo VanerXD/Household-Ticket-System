@@ -83,6 +83,7 @@ model Ticket {
   dueAt               DateTime?
   submittedAt         DateTime?    // set when employee transitions to needs_review
   closedAt            DateTime?
+  voiceMemoUrl        String?      // base64 audio data URL, set at ticket creation
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 

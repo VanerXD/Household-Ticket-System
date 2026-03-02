@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets, useTransitionTicket, useToggleChecklistItem, useCreateTicket } from '../hooks/useTickets';
+import { useTickets, useTransitionTicket, useToggleChecklistItem, useCreateTicket, useUploadVoiceMemo } from '../hooks/useTickets';
 import { useScore } from '../hooks/useScore';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
@@ -30,6 +30,69 @@ function ScoreGauge({ score }: { score: number }) {
     <div className={`${bgColor} rounded-xl p-4 text-center`}>
       <p className="text-xs text-gray-500 mb-1">{t('score.total')}</p>
       <p className={`text-4xl font-bold ${color}`}>{score.toFixed(0)}</p>
+    </div>
+  );
+}
+
+// ── Voice recorder ──────────────────────────────────────────────────────────
+function VoiceRecorder({ onRecorded }: { onRecorded: (blob: Blob | null) => void }) {
+  const [recording, setRecording] = useState(false);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+
+  async function start() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        setAudioUrl(url);
+        onRecorded(blob);
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      recorder.start();
+      setRecording(true);
+    } catch {
+      alert('Microphone access denied');
+    }
+  }
+
+  function stop() {
+    recorderRef.current?.stop();
+    setRecording(false);
+  }
+
+  function clear() {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    setAudioUrl(null);
+    onRecorded(null);
+  }
+
+  return (
+    <div className="space-y-2">
+      {!audioUrl && !recording && (
+        <button type="button" onClick={start}
+          className="flex items-center gap-2 px-4 py-2 bg-purple-100 text-purple-700 rounded-lg text-sm font-medium hover:bg-purple-200">
+          🎙️ Record voice note
+        </button>
+      )}
+      {recording && (
+        <button type="button" onClick={stop}
+          className="flex items-center gap-2 px-4 py-2 bg-red-100 text-red-700 rounded-lg text-sm font-medium animate-pulse">
+          ⏹ Stop recording
+        </button>
+      )}
+      {audioUrl && (
+        <div className="flex items-center gap-3">
+          <audio src={audioUrl} controls className="h-8 flex-1" />
+          <button type="button" onClick={clear} className="text-gray-400 hover:text-red-500 text-xs">✕ Clear</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -189,6 +252,14 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
             </div>
           )}
 
+          {/* Voice memo playback */}
+          {ticket.voiceMemoUrl && (
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase mb-2">🎙️ Voice Note</p>
+              <audio src={ticket.voiceMemoUrl} controls className="w-full h-8" />
+            </div>
+          )}
+
           {/* Photo upload section — only when in progress */}
           {ticket.status === 'in_progress' && (
             <div>
@@ -304,6 +375,7 @@ const CATEGORIES = [
 
 function CreateTicketModal({ onClose }: { onClose: () => void }) {
   const createTicket = useCreateTicket();
+  const uploadVoice = useUploadVoiceMemo();
   const [form, setForm] = useState({
     area: '',
     category: '',
@@ -311,6 +383,7 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
     description: '',
     severity: 'minor' as 'minor' | 'needs_fix_today',
   });
+  const [voiceBlob, setVoiceBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function handleSubmit(e: React.FormEvent) {
@@ -327,7 +400,13 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
         isInspection: false,
       },
       {
-        onSuccess: onClose,
+        onSuccess: (ticket) => {
+          if (voiceBlob && ticket?.id) {
+            uploadVoice.mutate({ ticketId: ticket.id, audioBlob: voiceBlob }, { onSettled: onClose });
+          } else {
+            onClose();
+          }
+        },
         onError: () => setError('Failed to submit. Please try again.'),
       }
     );
@@ -416,6 +495,12 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="w-full border rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
             />
+          </div>
+
+          {/* Voice memo */}
+          <div>
+            <label className="block text-sm text-gray-500 mb-1">🎙️ Voice note (optional)</label>
+            <VoiceRecorder onRecorded={setVoiceBlob} />
           </div>
 
           {/* Severity */}
