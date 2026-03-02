@@ -904,6 +904,14 @@ export function AuthorityDashboard() {
                 </div>
               )}
 
+              {/* Voice memo */}
+              {selectedTicket.voiceMemoUrl && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">🎙️ Voice Note</p>
+                  <audio src={selectedTicket.voiceMemoUrl} controls className="w-full h-8" />
+                </div>
+              )}
+
               {/* Actions */}
               {(selectedTicket.status === 'needs_review' || selectedTicket.recurringTemplate || user?.role === 'mother') && (
                 <div className="flex gap-2 flex-wrap pt-1 border-t">
