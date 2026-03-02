@@ -44,8 +44,6 @@ const VALID_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
 const AUTHORITY_ONLY_TRANSITIONS: Array<{ from: TicketStatus; to: TicketStatus }> = [
   { from: 'needs_review', to: 'closed' },
   { from: 'needs_review', to: 'in_progress' }, // rejection/reopen
-  { from: 'open', to: 'skipped' },
-  { from: 'in_progress', to: 'skipped' },
 ];
 
 function isAuthority(role: Role): boolean {

@@ -356,6 +356,15 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
                 {transition.isPending ? 'Submitting…' : t('ticket.submitForReview')}
               </button>
             )}
+            {ticket.isRecurring && (ticket.status === 'open' || ticket.status === 'in_progress') && (
+              <button
+                onClick={() => handleTransition('skipped')}
+                disabled={transition.isPending}
+                className="w-full bg-gray-100 text-gray-600 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-200 disabled:opacity-50"
+              >
+                {transition.isPending ? 'Skipping…' : '⏭️ Skip this task'}
+              </button>
+            )}
             {transitionError && (
               <p className="text-sm text-red-500 text-center">{transitionError}</p>
             )}

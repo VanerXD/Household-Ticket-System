@@ -108,7 +108,7 @@ router.get(
           latePenalty,
           totalPenalty,
           bonus: breakdown.volume,
-          scoreImpact: breakdown.total - 100,
+          score: breakdown.total,
         };
       })
     );

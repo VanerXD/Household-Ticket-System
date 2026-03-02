@@ -16,7 +16,7 @@ interface EmployeeStat {
   latePenalty: number;
   totalPenalty: number;
   bonus: number;
-  scoreImpact: number;
+  score: number;
 }
 
 interface RepeatIssue {
@@ -148,7 +148,7 @@ export function WeeklyReportContent() {
                     <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase" title="−5 pts each">Skipped</th>
                     <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase" title="−3 pts per day">Late Days</th>
                     <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Bonus</th>
-                    <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Score Impact</th>
+                    <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Score</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -180,11 +180,9 @@ export function WeeklyReportContent() {
                           : <span className="text-gray-400">—</span>}
                       </td>
                       <td className="px-4 py-3 text-center font-bold">
-                        {stat.scoreImpact > 0
-                          ? <span className="text-green-600">+{stat.scoreImpact}</span>
-                          : stat.scoreImpact < 0
-                            ? <span className="text-red-600">−{Math.abs(stat.scoreImpact)}</span>
-                            : <span className="text-gray-400">0</span>}
+                        <span className={stat.score >= 100 ? 'text-green-600' : stat.score >= 70 ? 'text-yellow-600' : 'text-red-600'}>
+                          {stat.score}
+                        </span>
                       </td>
                     </tr>
                   ))}

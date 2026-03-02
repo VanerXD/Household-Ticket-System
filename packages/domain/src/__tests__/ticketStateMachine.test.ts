@@ -144,9 +144,12 @@ describe('ticketStateMachine', () => {
       ).toThrow(TicketTransitionError);
     });
 
-    it('employee cannot skip a recurring ticket', () => {
+    it('employee cannot close a ticket (needs_review → closed)', () => {
       expect(() =>
-        validateTransition('open', 'skipped', 'employee', recurringTicket)
+        validateTransition('needs_review', 'closed', 'employee', {
+          ...baseTicket,
+          status: 'needs_review',
+        })
       ).toThrow(TicketTransitionError);
     });
   });
@@ -163,6 +166,12 @@ describe('ticketStateMachine', () => {
     it('recurring ticket can be skipped by mother', () => {
       expect(() =>
         validateTransition('open', 'skipped', 'mother', recurringTicket)
+      ).not.toThrow();
+    });
+
+    it('recurring ticket can be skipped by employee', () => {
+      expect(() =>
+        validateTransition('open', 'skipped', 'employee', recurringTicket)
       ).not.toThrow();
     });
   });
