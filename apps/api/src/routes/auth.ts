@@ -84,6 +84,16 @@ router.post('/logout', authenticate, async (req: Request, res: Response): Promis
   res.json({ success: true, data: { message: 'Logged out successfully' } });
 });
 
+// GET /api/auth/employees — all employees with name + specialty (any authenticated user)
+router.get('/employees', authenticate, async (_req: Request, res: Response): Promise<void> => {
+  const employees = await prisma.user.findMany({
+    where: { role: 'employee' },
+    select: { id: true, name: true, specialty: true },
+    orderBy: { name: 'asc' },
+  });
+  res.json({ success: true, data: { employees } });
+});
+
 // GET /api/auth/me
 router.get('/me', authenticate, async (req: Request, res: Response): Promise<void> => {
   const user = await prisma.user.findUnique({

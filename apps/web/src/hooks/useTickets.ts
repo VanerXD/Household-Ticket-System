@@ -16,7 +16,6 @@ export interface Ticket {
   status: string;
   severity: 'minor' | 'needs_fix_today' | 'immediate_interrupt';
   isInspection: boolean;
-  isRecurring: boolean;
   area: string;
   category: string;
   isRepeatIssue: boolean;
@@ -103,6 +102,23 @@ export function useUploadVoiceMemo() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tickets'] });
     },
+  });
+}
+
+export interface Employee {
+  id: string;
+  name: string;
+  specialty?: string | null;
+}
+
+export function useEmployees() {
+  return useQuery({
+    queryKey: ['employees'],
+    queryFn: async () => {
+      const res = await client.get('/auth/employees');
+      return res.data.data.employees as Employee[];
+    },
+    staleTime: 5 * 60 * 1000,
   });
 }
 

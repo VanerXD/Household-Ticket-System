@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets, useTransitionTicket, useToggleChecklistItem, useCreateTicket, useUploadVoiceMemo } from '../hooks/useTickets';
+import { useTickets, useTransitionTicket, useToggleChecklistItem, useCreateTicket, useUploadVoiceMemo, useEmployees } from '../hooks/useTickets';
 import { useScore } from '../hooks/useScore';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
@@ -356,7 +356,7 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
                 {transition.isPending ? 'Submitting…' : t('ticket.submitForReview')}
               </button>
             )}
-            {ticket.isRecurring && (ticket.status === 'open' || ticket.status === 'in_progress') && (
+            {!!ticket.recurringTemplate && (ticket.status === 'open' || ticket.status === 'in_progress') && (
               <button
                 onClick={() => handleTransition('skipped')}
                 disabled={transition.isPending}
@@ -400,9 +400,20 @@ const CATEGORIES = [
   { value: 'errand',      icon: '📦', label: 'Other' },
 ];
 
+const CATEGORY_SPECIALTY: Record<string, string> = {
+  cleaning:    'housekeeper',
+  laundry:     'housekeeper',
+  gardening:   'housekeeper',
+  repair:      'handyman',
+  maintenance: 'handyman',
+  pool_care:   'pool maintenance',
+  cooking:     'cook',
+};
+
 function CreateTicketModal({ onClose }: { onClose: () => void }) {
   const createTicket = useCreateTicket();
   const uploadVoice = useUploadVoiceMemo();
+  const { data: employees = [] } = useEmployees();
   const [form, setForm] = useState({
     area: '',
     category: '',
@@ -412,6 +423,10 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
   });
   const [voiceBlob, setVoiceBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const autoAssignee = form.category
+    ? employees.find((e) => e.specialty === CATEGORY_SPECIALTY[form.category])
+    : null;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -499,6 +514,20 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           </div>
+
+          {/* Auto-assignee preview */}
+          {form.category && (
+            <div className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm ${
+              autoAssignee ? 'bg-blue-50 text-blue-700' : 'bg-gray-50 text-gray-500'
+            }`}>
+              <span>👤</span>
+              <span>
+                {autoAssignee
+                  ? <>Will be assigned to <strong>{autoAssignee.name}</strong></>
+                  : 'Will be assigned by manager'}
+              </span>
+            </div>
+          )}
 
           {/* Title */}
           <div>

@@ -50,6 +50,28 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
     throw new Error('Only mother or father may create immediate_interrupt tickets');
   }
 
+  // Auto-assign based on category → specialty if no explicit assignedUserId
+  let resolvedAssignedUserId = assignedUserId;
+  if (!resolvedAssignedUserId) {
+    const CATEGORY_SPECIALTY: Record<string, string> = {
+      cleaning:    'housekeeper',
+      laundry:     'housekeeper',
+      gardening:   'housekeeper',
+      repair:      'handyman',
+      maintenance: 'handyman',
+      pool_care:   'pool maintenance',
+      cooking:     'cook',
+    };
+    const specialty = CATEGORY_SPECIALTY[category];
+    if (specialty) {
+      const employee = await prisma.user.findFirst({
+        where: { role: 'employee', specialty },
+        select: { id: true },
+      });
+      if (employee) resolvedAssignedUserId = employee.id;
+    }
+  }
+
   // Repeat issue detection: check for same area+category closed within 7 days
   const recentClosed = await prisma.ticket.findMany({
     where: {
@@ -82,7 +104,7 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
       isRepeatIssue: repeatResult.isRepeat,
       previousTicketId: repeatResult.previousTicketId,
       status: 'open',
-      assignedUserId,
+      assignedUserId: resolvedAssignedUserId,
       createdById,
       recurringTemplateId,
       dueAt,
