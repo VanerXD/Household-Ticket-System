@@ -60,6 +60,15 @@ Recurring only: Open → Skipped / In Progress → Skipped
 
 ---
 
+### Voice Memos
+
+- Employees can optionally attach a voice recording to any ticket assigned to them.
+- Recording is available when creating a new ticket or while a ticket is `in_progress`.
+- Audio is stored as a base64 data URL in `Ticket.voiceMemoUrl` (same pattern as the photo fallback — no external service required).
+- Managers see an inline audio player in the ticket detail modal.
+
+---
+
 ### Severity Levels
 
 | Level | Color | Behavior |
@@ -72,18 +81,20 @@ Recurring only: Open → Skipped / In Progress → Skipped
 
 ### Scoring Model
 
-Each employee starts at **100** per period. Flat penalties:
+Each employee starts at **100** per period. Penalties scale with severity:
 
 | Event | Points |
 |---|---|
-| Work rejected (needs_review → in_progress) | −10 per rejection |
-| Recurring task skipped | −5 per skip |
-| Task submitted late | −3 per day late |
+| Work rejected (needs_review → in_progress) | −10 × severity |
+| Recurring task skipped | −5 × severity |
+| Task submitted late | −3 × severity per day |
 | Perfect period (zero violations) | +5 bonus |
 
-`total = 100 − (rejections × 10) − (skips × 5) − (daysLate × 3) + bonus`
+**Severity multipliers:** minor = 1×, needs_fix_today = 2×, immediate_interrupt = 4×
 
-Scores can go negative — no floor. The scoring engine is a pure TypeScript function with zero framework imports — fully unit-tested (52 passing tests).
+`total = 100 − Σ(rejections × 10 × sev) − Σ(skips × 5 × sev) − Σ(daysLate × 3 × sev) + bonus`
+
+Scores can go negative — no floor. Both the employee dashboard score and the weekly report "Score Impact" column use the same `computeScore()` function from the domain package — one formula, comparable numbers everywhere. The score is recomputed live on every dashboard load. The scoring engine is a pure TypeScript function with zero framework imports — fully unit-tested (52 passing tests).
 
 ---
 
@@ -230,6 +241,7 @@ Each tool re-verifies the caller's role server-side. Responses are brief human s
 │   └── seed.ts                    # 6 users, 2 templates, 5 sample tickets
 ├── docs/
 │   ├── architecture.md            # Design decisions, tradeoffs, scaling notes
+│   ├── learning.md                # Lessons learned, challenges, UI iteration notes
 │   └── META_PROMPT.md             # Claude Code initialization prompt
 ├── CLAUDE.md                      # Project spec and domain rules
 ├── railway.json                   # Railway build + deploy config

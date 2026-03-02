@@ -82,16 +82,18 @@ This runs **before** any transition map lookup. No code path can exit `closed`. 
 
 ### Simplified flat-penalty model
 
-The scoring system uses a base score of **100** with flat deductions. The domain scoring engine has no weighted dimensions and no severity multipliers.
+The scoring system uses a base score of **100** with flat deductions scaled by a severity multiplier. There are no weighted dimensions (Quality/Consistency/Speed were removed during simplification).
 
 | Event | Points |
 |---|---|
-| Each rejection (`needs_review → in_progress`) | −10 |
-| Each skipped recurring instance | −5 |
-| Each day a ticket is submitted late | −3 |
+| Each rejection (`needs_review → in_progress`) | −10 × severity |
+| Each skipped recurring instance | −5 × severity |
+| Each day a ticket is submitted late | −3 × severity |
 | Perfect period (zero violations) | +5 bonus |
 
-Formula: `total = 100 − (rejections × 10) − (skips × 5) − (daysLate × 3) + bonus`
+**Severity multipliers:** minor = 1×, needs_fix_today = 2×, immediate_interrupt = 4×
+
+Formula: `total = 100 − Σ(rejections × 10 × sev) − Σ(skips × 5 × sev) − Σ(daysLate × 3 × sev) + bonus`
 
 ### Why we simplified from the original weighted model
 
@@ -120,9 +122,9 @@ Both the employee dashboard score (via `scoringService.ts`) and the weekly repor
 - Recomputation at any time with the same inputs
 - Full separation between domain logic and persistence
 
-### On-demand computation (not real-time)
+### Auto-computed on every dashboard load
 
-Scores are recomputed on demand and stored as `ScoreRecord`. We chose this over recomputing on every ticket update because: scoring requires all tickets in a period (expensive full scan), the weekly reporting cadence makes on-demand sufficient, and `ScoreRecord` provides a historical snapshot at specific points in time.
+Scores are recomputed live on every `GET /api/scores/:userId` call for the current week and then stored as `ScoreRecord`. This ensures the employee gauge is always fresh without requiring an explicit "compute" action. Historical `ScoreRecord` rows are retained as snapshots for each completed period. We chose live recomputation over storing static scores because the weekly reporting cadence is fast enough that a full-scan per load is acceptable at household scale (~4 employees, ~20 tickets/week).
 
 ---
 

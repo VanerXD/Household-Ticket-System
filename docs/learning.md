@@ -112,6 +112,8 @@ This is a pure SPA — no server-side rendering needed. Vite gives fast HMR in d
 | Employee "Submit Report" error showing raw i18n key | `description: z.string().min(1)` rejected empty string (employees skip optional notes); error message used `t('ticket.createError') \|\| fallback` but `t()` always returns a truthy string (the key itself) so the fallback never ran | Changed Zod schema to `z.string().default('')`; replaced broken i18n fallback with a plain string error message |
 | Chatbot required user ID for employee score lookup | `get_employee_score` tool expected a `userId` parameter; managers naturally type names ("What's Rosa's score?") not internal IDs | Added `userName` parameter; tool resolves name → ID via `prisma.user.findFirst({ where: { name: { contains: ..., mode: 'insensitive' } } })` |
 | Deleted recurring task remained visible in Recurring tab | `getTemplates()` fetched all templates regardless of `isActive`; soft-delete (`isActive: false`) was set but not filtered | Added `where: { isActive: true }` to `getTemplates()`; DELETE ticket route now also deactivates template when `recurringTemplateId` is set; `useDeleteTicket` invalidates both `tickets` and `templates` cache keys |
+| Employee score gauge always empty | `GET /api/scores/:userId` only returned stored `ScoreRecord`; nothing wrote one unless `POST /api/scores/compute` was explicitly called | Modified the GET endpoint to call `computeAndSaveScore()` for the current week before returning — score is now always up to date on dashboard load |
+| Voice memo not visible in manager ticket popup | `AuthorityDashboard.tsx` rendered photos but had no audio player element; `voiceMemoUrl` was present on the ticket object but never rendered | Added `<audio src={selectedTicket.voiceMemoUrl} controls />` after the photo grid in the ticket detail modal |
 
 ---
 
@@ -136,6 +138,9 @@ The ticket table previously required navigating to a separate page to see full t
 ### Weekly Report — Simplified Penalty Columns
 The employee breakdown table previously showed "Quality Pen.", "Consist. Pen.", "Total Pen." columns tied to the old scoring model. Updated to show Rejected, Skipped, Late Days, Bonus, and Score Impact — each count shows the deduction inline (e.g. "2 (−20)") so the connection between events and points is immediate.
 
+### Voice Memos — Browser MediaRecorder API
+Employees can attach an optional voice recording to any ticket. Recording uses the browser-native `MediaRecorder` API (`navigator.mediaDevices.getUserMedia({ audio: true })`), which requires no SDK and works on all modern mobile browsers — important for low-literacy household workers who may find typing difficult. The voice blob is uploaded as a separate step after the ticket is created (to get the ticket ID first), then stored as a base64 data URL in `Ticket.voiceMemoUrl`. Managers see an inline `<audio>` player in the ticket detail modal. The same recording UI is available both when creating a new ticket and while a ticket is `in_progress`, so employees can add context before submitting for review.
+
 ---
 
 ## What Would Change at Larger Scale
@@ -145,3 +150,4 @@ The employee breakdown table previously showed "Quality Pen.", "Consist. Pen.", 
 - **Signed Cloudinary URLs** for private photos instead of public CDN links
 - **Pagination** on ticket list endpoints — currently returns all tickets
 - **Separate read models** for reports instead of ad-hoc aggregation queries
+- **Object store for voice memos** (S3/Cloudflare R2) — currently stored as base64 data URLs in the `Ticket.voiceMemoUrl` column; a 1-minute recording at 128 kbps ≈ 1 MB base64, which adds up quickly in a busy household
