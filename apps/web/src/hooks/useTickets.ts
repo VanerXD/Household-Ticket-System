@@ -16,6 +16,7 @@ export interface Ticket {
   status: string;
   severity: 'minor' | 'needs_fix_today' | 'immediate_interrupt';
   isInspection: boolean;
+  isRecurring: boolean;
   area: string;
   category: string;
   isRepeatIssue: boolean;
