@@ -17,6 +17,13 @@ router.get('/:userId', authenticate, async (req: Request, res: Response): Promis
     return;
   }
 
+  // Always recompute for the current week so the gauge is never stale
+  const now = new Date();
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - now.getDay());
+  weekStart.setHours(0, 0, 0, 0);
+  await computeAndSaveScore(userId, { start: weekStart, end: now });
+
   const latest = await getLatestScore(userId);
   const history = await getScoreHistory(userId);
 
