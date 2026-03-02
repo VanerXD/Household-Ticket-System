@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { useTickets, useTransitionTicket, useCreateTicket, useDeleteTicket, type Ticket } from '../hooks/useTickets';
-import { useCreateTemplate } from '../hooks/useRecurring';
+import { useTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate, type RecurringTemplate } from '../hooks/useRecurring';
 import { WeeklyReportContent } from './WeeklyReport';
 import { formatTimeRemaining, formatDate } from '../lib/time';
 
@@ -61,6 +61,13 @@ const CATEGORY_OPTIONS = [
   { value: 'errand',      label: '📦 Errand / Other', specialty: null },
 ];
 
+const FREQ_LABELS: Record<string, string> = {
+  daily: 'Daily',
+  weekly: 'Every Monday',
+  monthly: '1st of month',
+  custom: 'Custom',
+};
+
 function sortTickets(tickets: Ticket[], key: SortKey, dir: SortDir): Ticket[] {
   return [...tickets].sort((a, b) => {
     let cmp = 0;
@@ -80,7 +87,6 @@ function sortTickets(tickets: Ticket[], key: SortKey, dir: SortDir): Ticket[] {
 }
 
 const EMPTY_FORM = { title: '', description: '', area: '', category: '', severity: 'minor', assignedUserId: '', isInspection: false, dueAt: '', isRecurring: false, frequency: 'daily' as 'daily' | 'weekly' | 'monthly', checklistDraft: '' };
-// checklistItems is stored separately so items can be added/removed
 
 type Employee = { id: string; name: string; specialty?: string; role: string; latestScore?: { totalScore: number; qualityScore: number; consistencyScore: number; speedScore: number; volumeScore: number } };
 
@@ -89,12 +95,16 @@ export function AuthorityDashboard() {
   const { user, logout } = useAuth();
   const { data: tickets = [], isLoading } = useTickets();
   const { data: scoreSummaries = [] } = useAllScores();
+  const { data: templates = [], isLoading: templatesLoading } = useTemplates();
   const transition = useTransitionTicket();
   const createTicket = useCreateTicket();
   const deleteTicket = useDeleteTicket();
+  const createTemplate = useCreateTemplate();
+  const updateTemplate = useUpdateTemplate();
+  const deleteTemplate = useDeleteTemplate();
 
   const [statusFilter, setStatusFilter] = useState('');
-  const [tab, setTab] = useState<'tickets' | 'team' | 'report'>('tickets');
+  const [tab, setTab] = useState<'tickets' | 'team' | 'report' | 'recurring'>('tickets');
   const [sortKey, setSortKey] = useState<SortKey>('title');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [showCreate, setShowCreate] = useState(false);
@@ -103,8 +113,13 @@ export function AuthorityDashboard() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [checklistItems, setChecklistItems] = useState<string[]>([]);
 
-  // Recurring template creation (used in New Ticket modal when "Recurring task" is toggled)
-  const createTemplate = useCreateTemplate();
+  // Recurring template detail modal state
+  const [selectedTemplate, setSelectedTemplate] = useState<RecurringTemplate | null>(null);
+  const [editingTemplate, setEditingTemplate] = useState(false);
+  const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
+  const [templateForm, setTemplateForm] = useState({ name: '', description: '', frequency: 'daily' as 'daily' | 'weekly' | 'monthly', severity: 'minor', assignedUserId: '', isInspection: false, area: '', category: '' });
+  const [templateChecklistItems, setTemplateChecklistItems] = useState<string[]>([]);
+  const [templateChecklistDraft, setTemplateChecklistDraft] = useState('');
 
   const employees = scoreSummaries as Employee[];
 
@@ -169,6 +184,74 @@ export function AuthorityDashboard() {
     }
   }
 
+  function openTemplateEdit(tpl: RecurringTemplate) {
+    setTemplateForm({
+      name: tpl.name,
+      description: tpl.description,
+      frequency: (tpl.frequency as 'daily' | 'weekly' | 'monthly'),
+      severity: tpl.severityDefault,
+      assignedUserId: tpl.assignedUserId ?? '',
+      isInspection: tpl.isInspection,
+      area: tpl.area,
+      category: tpl.category,
+    });
+    setTemplateChecklistItems(tpl.checklistItems.map((i) => i.text));
+    setTemplateChecklistDraft('');
+    setEditingTemplate(true);
+  }
+
+  function handleTemplateSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedTemplate) return;
+    updateTemplate.mutate(
+      {
+        id: selectedTemplate.id,
+        name: templateForm.name,
+        description: templateForm.description,
+        frequency: templateForm.frequency as any,
+        severityDefault: templateForm.severity,
+        assignedUserId: templateForm.assignedUserId || null,
+        isInspection: templateForm.isInspection,
+        area: templateForm.area,
+        category: templateForm.category,
+        checklistItems: templateChecklistItems,
+      } as any,
+      {
+        onSuccess: (updated) => {
+          setSelectedTemplate(updated as RecurringTemplate);
+          setEditingTemplate(false);
+        },
+      }
+    );
+  }
+
+  function handleTemplateToggleActive(tpl: RecurringTemplate) {
+    updateTemplate.mutate(
+      { id: tpl.id, isActive: !tpl.isActive } as any,
+      {
+        onSuccess: (updated) => {
+          setSelectedTemplate(updated as RecurringTemplate);
+        },
+      }
+    );
+  }
+
+  function handleTemplateDelete(id: string) {
+    deleteTemplate.mutate(id, {
+      onSuccess: () => {
+        setDeletingTemplateId(null);
+        setSelectedTemplate(null);
+      },
+    });
+  }
+
+  const TAB_LABELS: Record<string, string> = {
+    tickets: t('nav.tickets'),
+    team: t('nav.team'),
+    report: t('nav.report'),
+    recurring: '🔄 Recurring',
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white shadow-sm px-6 py-3 flex items-center justify-between">
@@ -186,13 +269,13 @@ export function AuthorityDashboard() {
       </header>
 
       <div className="bg-white border-b px-6 flex gap-4">
-        {(['tickets', 'team', 'report'] as const).map((t2) => (
+        {(['tickets', 'team', 'report', 'recurring'] as const).map((t2) => (
           <button
             key={t2}
             onClick={() => setTab(t2)}
             className={`py-3 text-sm font-medium border-b-2 whitespace-nowrap ${tab === t2 ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500'}`}
           >
-            {t2 === 'tickets' ? t('nav.tickets') : t2 === 'team' ? t('nav.team') : t('nav.report')}
+            {TAB_LABELS[t2]}
           </button>
         ))}
       </div>
@@ -401,6 +484,80 @@ export function AuthorityDashboard() {
 
         {/* ── REPORT TAB ── */}
         {tab === 'report' && <WeeklyReportContent />}
+
+        {/* ── RECURRING TAB ── */}
+        {tab === 'recurring' && (
+          <>
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-sm text-gray-500">Recurring templates auto-generate new ticket instances on their schedule. Click a row to view or edit.</p>
+              <button
+                onClick={() => setShowCreate(true)}
+                className="bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-blue-700"
+              >
+                + New Recurring Task
+              </button>
+            </div>
+
+            {templatesLoading ? (
+              <p className="text-gray-400 text-center py-8">{t('app.loading')}</p>
+            ) : (
+              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 border-b">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Frequency</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Severity</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Assigned To</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Area / Category</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Checklist</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {templates.map((tpl) => (
+                      <tr
+                        key={tpl.id}
+                        className="hover:bg-gray-50 cursor-pointer"
+                        onClick={() => { setSelectedTemplate(tpl); setEditingTemplate(false); setDeletingTemplateId(null); }}
+                      >
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-gray-900">{tpl.name}</p>
+                          {tpl.description && <p className="text-xs text-gray-400 mt-0.5 truncate max-w-xs">{tpl.description}</p>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
+                            {FREQ_LABELS[tpl.frequency] ?? tpl.frequency}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3"><SeverityBadge severity={tpl.severityDefault} /></td>
+                        <td className="px-4 py-3 text-gray-600">{tpl.assignedUser?.name ?? '—'}</td>
+                        <td className="px-4 py-3 text-xs text-gray-500">{tpl.area} › {tpl.category}</td>
+                        <td className="px-4 py-3 text-xs text-gray-500">
+                          {tpl.checklistItems.length > 0 ? (
+                            <span className="text-gray-700">{tpl.checklistItems.length} item{tpl.checklistItems.length !== 1 ? 's' : ''}</span>
+                          ) : (
+                            <span className="text-gray-300">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {tpl.isActive ? (
+                            <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">Active</span>
+                          ) : (
+                            <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">Paused</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {templates.length === 0 && (
+                  <p className="text-center text-gray-400 py-8">No recurring templates yet. Create one above.</p>
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* ── CREATE TICKET MODAL ── */}
@@ -619,7 +776,7 @@ export function AuthorityDashboard() {
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => { setShowCreate(false); setForm(EMPTY_FORM); }}
+                  onClick={() => { setShowCreate(false); setForm(EMPTY_FORM); setChecklistItems([]); }}
                   className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
                 >
                   Cancel
@@ -808,6 +965,303 @@ export function AuthorityDashboard() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── RECURRING TEMPLATE DETAIL MODAL ── */}
+      {selectedTemplate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => { setSelectedTemplate(null); setEditingTemplate(false); setDeletingTemplateId(null); }}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            {/* Header */}
+            <div className="flex items-start justify-between p-5 border-b">
+              <div className="flex-1 min-w-0 pr-4">
+                <h2 className="font-bold text-gray-900 text-base leading-snug">
+                  {editingTemplate ? 'Edit Recurring Template' : selectedTemplate.name}
+                </h2>
+                {!editingTemplate && (
+                  <p className="text-xs text-gray-400 mt-0.5">{selectedTemplate.area} › {selectedTemplate.category}</p>
+                )}
+              </div>
+              <button
+                onClick={() => { setSelectedTemplate(null); setEditingTemplate(false); setDeletingTemplateId(null); }}
+                className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+
+            {editingTemplate ? (
+              /* ── EDIT FORM ── */
+              <form onSubmit={handleTemplateSave} className="p-5 space-y-3">
+                <input
+                  required
+                  placeholder="Title"
+                  value={templateForm.name}
+                  onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <textarea
+                  placeholder="Description"
+                  value={templateForm.description}
+                  onChange={(e) => setTemplateForm({ ...templateForm, description: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                  rows={2}
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-gray-500 mb-1">Area</label>
+                    <select
+                      required
+                      value={templateForm.area}
+                      onChange={(e) => setTemplateForm({ ...templateForm, area: e.target.value })}
+                      className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Select area…</option>
+                      {AREA_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-500 mb-1">Category</label>
+                    <select
+                      required
+                      value={templateForm.category}
+                      onChange={(e) => setTemplateForm({ ...templateForm, category: e.target.value })}
+                      className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Select category…</option>
+                      {CATEGORY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <select
+                  value={templateForm.severity}
+                  onChange={(e) => setTemplateForm({ ...templateForm, severity: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="minor">Minor</option>
+                  <option value="needs_fix_today">Needs Fix Today</option>
+                  <option value="immediate_interrupt">Immediate Interrupt</option>
+                </select>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Assign to</label>
+                  <select
+                    value={templateForm.assignedUserId}
+                    onChange={(e) => setTemplateForm({ ...templateForm, assignedUserId: e.target.value })}
+                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Unassigned</option>
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>{e.name}{e.specialty ? ` (${e.specialty})` : ''}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Frequency</label>
+                  <div className="flex gap-2">
+                    {(['daily', 'weekly', 'monthly'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setTemplateForm({ ...templateForm, frequency: f })}
+                        className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors capitalize ${
+                          templateForm.frequency === f
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-blue-700 border-blue-300 hover:border-blue-500'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={templateForm.isInspection}
+                    onChange={(e) => setTemplateForm({ ...templateForm, isInspection: e.target.checked })}
+                    className="rounded"
+                  />
+                  Inspection (requires before + after photos)
+                </label>
+
+                {/* Checklist editor */}
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-2">
+                  <label className="block text-xs font-medium text-blue-800">
+                    Checklist <span className="font-normal text-blue-600">({templateChecklistItems.length} items)</span>
+                  </label>
+                  {templateChecklistItems.length > 0 && (
+                    <ul className="space-y-1">
+                      {templateChecklistItems.map((item, idx) => (
+                        <li key={idx} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 border border-blue-100">
+                          <span className="text-xs text-blue-400 w-4">{idx + 1}.</span>
+                          <span className="flex-1 text-sm text-gray-800">{item}</span>
+                          <button
+                            type="button"
+                            onClick={() => setTemplateChecklistItems((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-gray-300 hover:text-red-500 text-base leading-none"
+                          >
+                            ✕
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={templateChecklistDraft}
+                      onChange={(e) => setTemplateChecklistDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const val = templateChecklistDraft.trim();
+                          if (val) { setTemplateChecklistItems((prev) => [...prev, val]); setTemplateChecklistDraft(''); }
+                        }
+                      }}
+                      placeholder="Add checklist item…"
+                      className="flex-1 border border-blue-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val = templateChecklistDraft.trim();
+                        if (val) { setTemplateChecklistItems((prev) => [...prev, val]); setTemplateChecklistDraft(''); }
+                      }}
+                      className="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingTemplate(false)}
+                    className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={updateTemplate.isPending}
+                    className="flex-1 bg-blue-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {updateTemplate.isPending ? 'Saving…' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* ── VIEW MODE ── */
+              <div className="p-5 space-y-4">
+                {/* Badges */}
+                <div className="flex flex-wrap gap-2">
+                  <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
+                    🔄 {FREQ_LABELS[selectedTemplate.frequency] ?? selectedTemplate.frequency}
+                  </span>
+                  <SeverityBadge severity={selectedTemplate.severityDefault} />
+                  {selectedTemplate.isActive ? (
+                    <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">Active</span>
+                  ) : (
+                    <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">Paused</span>
+                  )}
+                  {selectedTemplate.isInspection && (
+                    <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">🔍 Inspection</span>
+                  )}
+                </div>
+
+                {/* Description */}
+                {selectedTemplate.description && (
+                  <div>
+                    <p className="text-xs font-medium text-gray-500 uppercase mb-1">Description</p>
+                    <p className="text-sm text-gray-700 whitespace-pre-wrap">{selectedTemplate.description}</p>
+                  </div>
+                )}
+
+                {/* Meta */}
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <p className="text-xs text-gray-400">Assigned to</p>
+                    <p className="font-medium text-gray-800">{selectedTemplate.assignedUser?.name ?? '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Created by</p>
+                    <p className="font-medium text-gray-800">{selectedTemplate.createdBy.name}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Area</p>
+                    <p className="font-medium text-gray-800">{selectedTemplate.area}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Category</p>
+                    <p className="font-medium text-gray-800">{selectedTemplate.category}</p>
+                  </div>
+                </div>
+
+                {/* Checklist (read-only) */}
+                {selectedTemplate.checklistItems.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-gray-500 uppercase mb-2">
+                      Checklist ({selectedTemplate.checklistItems.length} items copied to each generated ticket)
+                    </p>
+                    <div className="space-y-1">
+                      {selectedTemplate.checklistItems.map((item, idx) => (
+                        <div key={item.id} className="flex items-start gap-2 px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm">
+                          <span className="text-xs text-gray-400 mt-0.5 w-4 flex-shrink-0">{idx + 1}.</span>
+                          <span className="text-gray-700">{item.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Actions */}
+                <div className="flex gap-2 flex-wrap pt-1 border-t">
+                  <button
+                    onClick={() => openTemplateEdit(selectedTemplate)}
+                    className="flex-1 bg-blue-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-blue-700"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => handleTemplateToggleActive(selectedTemplate)}
+                    disabled={updateTemplate.isPending}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border disabled:opacity-50 ${
+                      selectedTemplate.isActive
+                        ? 'border-yellow-400 text-yellow-700 hover:bg-yellow-50'
+                        : 'border-green-400 text-green-700 hover:bg-green-50'
+                    }`}
+                  >
+                    {selectedTemplate.isActive ? 'Pause' : 'Resume'}
+                  </button>
+                  {deletingTemplateId === selectedTemplate.id ? (
+                    <>
+                      <button
+                        onClick={() => handleTemplateDelete(selectedTemplate.id)}
+                        disabled={deleteTemplate.isPending}
+                        className="px-4 bg-red-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-50"
+                      >
+                        {deleteTemplate.isPending ? 'Deleting…' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        onClick={() => setDeletingTemplateId(null)}
+                        className="px-4 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => setDeletingTemplateId(selectedTemplate.id)}
+                      className="px-4 bg-gray-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
+                    >
+                      🗑 Delete
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

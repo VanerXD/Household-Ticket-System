@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets, useTransitionTicket, useToggleChecklistItem } from '../hooks/useTickets';
+import { useTickets, useTransitionTicket, useToggleChecklistItem, useCreateTicket } from '../hooks/useTickets';
 import { useScore } from '../hooks/useScore';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
@@ -277,6 +277,192 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
   );
 }
 
+// ── Create ticket modal (employee) ────────────────────────────────────────
+const AREAS = [
+  { value: 'kitchen',  icon: '🍳', label: 'Kitchen' },
+  { value: 'bathroom', icon: '🚿', label: 'Bathroom' },
+  { value: 'bedroom',  icon: '🛏️', label: 'Bedroom' },
+  { value: 'living',   icon: '🛋️', label: 'Living' },
+  { value: 'pool',     icon: '🏊', label: 'Pool' },
+  { value: 'yard',     icon: '🌿', label: 'Yard' },
+  { value: 'laundry',  icon: '👕', label: 'Laundry' },
+  { value: 'garage',   icon: '🔧', label: 'Garage' },
+  { value: 'exterior', icon: '🏡', label: 'Outside' },
+];
+
+const CATEGORIES = [
+  { value: 'cleaning',    icon: '🧹', label: 'Cleaning' },
+  { value: 'repair',      icon: '🔨', label: 'Repair' },
+  { value: 'maintenance', icon: '⚙️', label: 'Maint.' },
+  { value: 'pool_care',   icon: '💧', label: 'Pool Care' },
+  { value: 'cooking',     icon: '🍽️', label: 'Cooking' },
+  { value: 'laundry',     icon: '👕', label: 'Laundry' },
+  { value: 'gardening',   icon: '🌱', label: 'Garden' },
+  { value: 'inspection',  icon: '🔍', label: 'Inspect' },
+  { value: 'errand',      icon: '📦', label: 'Other' },
+];
+
+function CreateTicketModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const createTicket = useCreateTicket();
+  const [form, setForm] = useState({
+    area: '',
+    category: '',
+    title: '',
+    description: '',
+    severity: 'minor' as 'minor' | 'needs_fix_today',
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.area || !form.category || !form.title.trim()) return;
+    setError(null);
+    createTicket.mutate(
+      {
+        title: form.title.trim(),
+        description: form.description.trim(),
+        area: form.area,
+        category: form.category,
+        severity: form.severity,
+        isInspection: false,
+      },
+      {
+        onSuccess: onClose,
+        onError: () => setError(t('ticket.createError') || 'Failed to submit. Try again.'),
+      }
+    );
+  }
+
+  const canSubmit = !!form.area && !!form.category && !!form.title.trim();
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between p-5 border-b sticky top-0 bg-white z-10">
+          <h2 className="font-bold text-gray-900 text-lg">📝 Report an Issue</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-5">
+          {/* Area selection */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">📍 Where is the issue?</label>
+            <div className="grid grid-cols-3 gap-2">
+              {AREAS.map((a) => (
+                <button
+                  key={a.value}
+                  type="button"
+                  onClick={() => setForm({ ...form, area: a.value })}
+                  className={`flex flex-col items-center py-3 rounded-xl border-2 transition-colors ${
+                    form.area === a.value
+                      ? 'border-blue-500 bg-blue-50'
+                      : 'border-gray-200 bg-white hover:border-blue-300'
+                  }`}
+                >
+                  <span className="text-2xl">{a.icon}</span>
+                  <span className="text-xs font-medium mt-1 text-gray-700">{a.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category selection */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">🔍 What kind of issue?</label>
+            <div className="grid grid-cols-3 gap-2">
+              {CATEGORIES.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  onClick={() => setForm({ ...form, category: c.value })}
+                  className={`flex flex-col items-center py-3 rounded-xl border-2 transition-colors ${
+                    form.category === c.value
+                      ? 'border-blue-500 bg-blue-50'
+                      : 'border-gray-200 bg-white hover:border-blue-300'
+                  }`}
+                >
+                  <span className="text-2xl">{c.icon}</span>
+                  <span className="text-xs font-medium mt-1 text-gray-700">{c.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Title */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">📝 Describe the issue</label>
+            <input
+              required
+              placeholder="e.g. Sink is clogged, lights not working…"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              className="w-full border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
+          {/* Optional notes */}
+          <div>
+            <label className="block text-sm text-gray-500 mb-1">💬 Extra notes (optional)</label>
+            <textarea
+              rows={2}
+              placeholder="Any extra details…"
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              className="w-full border rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+            />
+          </div>
+
+          {/* Severity */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">⚡ How urgent?</label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, severity: 'minor' })}
+                className={`py-4 rounded-xl border-2 text-sm font-semibold transition-colors ${
+                  form.severity === 'minor'
+                    ? 'border-green-500 bg-green-50 text-green-700'
+                    : 'border-gray-200 text-gray-600 hover:border-green-300'
+                }`}
+              >
+                🟢 Not urgent
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, severity: 'needs_fix_today' })}
+                className={`py-4 rounded-xl border-2 text-sm font-semibold transition-colors ${
+                  form.severity === 'needs_fix_today'
+                    ? 'border-yellow-500 bg-yellow-50 text-yellow-700'
+                    : 'border-gray-200 text-gray-600 hover:border-yellow-300'
+                }`}
+              >
+                🟡 Fix today
+              </button>
+            </div>
+          </div>
+
+          {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+
+          <button
+            type="submit"
+            disabled={!canSubmit || createTicket.isPending}
+            className="w-full bg-blue-600 text-white py-4 rounded-xl text-base font-bold hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {createTicket.isPending ? 'Submitting…' : '✅ Submit Report'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // ── Ticket card (click to open modal) ─────────────────────────────────────
 function TicketCard({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
   const icon = AREA_ICONS[ticket.area?.toLowerCase()] ?? AREA_ICONS.default;
@@ -347,6 +533,7 @@ export function EmployeeDashboard() {
   const [acknowledgedInterrupts, setAcknowledgedInterrupts] = useState<Set<string>>(new Set());
   const [todayOnly, setTodayOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   // Always bind modal to the live ticket from the query so photos refresh automatically
   const selectedTicket = selectedId ? tickets.find((t) => t.id === selectedId) ?? null : null;
@@ -392,6 +579,8 @@ export function EmployeeDashboard() {
         <EmployeeTicketModal ticket={selectedTicket} onClose={() => setSelectedId(null)} />
       )}
 
+      {showCreate && <CreateTicketModal onClose={() => setShowCreate(false)} />}
+
       <div className="min-h-screen bg-gray-50">
         <header className="bg-white shadow-sm px-4 py-3 flex items-center justify-between">
           <div>
@@ -434,11 +623,19 @@ export function EmployeeDashboard() {
           {isLoading ? (
             <p className="text-center text-gray-400 py-8">{t('app.loading')}</p>
           ) : displayed.length === 0 ? (
-            <p className="text-center text-gray-400 py-12 text-lg">
-              {todayOnly ? 'No tasks due today.' : t('ticket.noTasks')}
-            </p>
+            <div className="text-center py-12">
+              <p className="text-gray-400 text-lg mb-6">
+                {todayOnly ? 'No tasks due today.' : t('ticket.noTasks')}
+              </p>
+              <button
+                onClick={() => setShowCreate(true)}
+                className="inline-flex items-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-xl text-base font-semibold hover:bg-blue-700"
+              >
+                📝 Report an Issue
+              </button>
+            </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 pb-24">
               {displayed.map((ticket) => (
                 <TicketCard key={ticket.id} ticket={ticket} onOpen={() => setSelectedId(ticket.id)} />
               ))}
@@ -446,6 +643,15 @@ export function EmployeeDashboard() {
           )}
         </div>
       </div>
+
+      {/* Floating action button — always visible */}
+      <button
+        onClick={() => setShowCreate(true)}
+        className="fixed bottom-6 right-6 z-40 bg-blue-600 text-white w-16 h-16 rounded-full shadow-xl text-3xl flex items-center justify-center hover:bg-blue-700 active:scale-95 transition-transform"
+        aria-label="Report an issue"
+      >
+        +
+      </button>
     </>
   );
 }

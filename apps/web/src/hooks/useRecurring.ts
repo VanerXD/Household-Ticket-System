@@ -54,6 +54,16 @@ export function useUpdateTemplate() {
   });
 }
 
+export function useDeleteTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await client.delete(`/recurring/templates/${id}`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['templates'] }),
+  });
+}
+
 export function useGenerateInstances() {
   const qc = useQueryClient();
   return useMutation({

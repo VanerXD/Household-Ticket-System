@@ -6,6 +6,7 @@ import {
   getTemplates,
   createTemplate,
   updateTemplate,
+  deleteTemplate,
   generateDueInstances,
   toggleChecklistItem,
 } from '../services/recurringService';
@@ -79,6 +80,17 @@ router.patch(
     }
     const item = await toggleChecklistItem(req.params.itemId, checked);
     res.json({ success: true, data: { item } });
+  }
+);
+
+// DELETE /api/recurring/templates/:id — authority only (soft-delete: marks inactive)
+router.delete(
+  '/templates/:id',
+  authenticate,
+  requireRole('mother', 'father'),
+  async (req: Request, res: Response): Promise<void> => {
+    await deleteTemplate(req.params.id);
+    res.json({ success: true });
   }
 );
 

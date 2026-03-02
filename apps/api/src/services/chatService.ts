@@ -21,7 +21,8 @@ const TOOLS: Anthropic.Tool[] = [
           enum: ['minor', 'needs_fix_today', 'immediate_interrupt'],
           description: 'Urgency level. immediate_interrupt is only allowed for mother/father.',
         },
-        assignedUserId: { type: 'string', description: 'User ID to assign to (optional)' },
+        assignedUserName: { type: 'string', description: "Name of the employee to assign to, e.g. 'Rosa' (optional — preferred over assignedUserId)" },
+        assignedUserId: { type: 'string', description: 'User ID to assign to (optional — use assignedUserName instead if you know the name)' },
         isInspection: { type: 'boolean', description: 'Whether this requires before/after photos' },
       },
       required: ['title', 'description', 'area', 'category', 'severity'],
@@ -39,6 +40,7 @@ const TOOLS: Anthropic.Tool[] = [
           description: 'Filter by status (optional)',
         },
         area: { type: 'string', description: 'Filter by area, e.g. kitchen (optional)' },
+        assignedUserName: { type: 'string', description: "Filter by employee name, e.g. 'Rosa' (optional — preferred over assignedUserId)" },
         assignedUserId: { type: 'string', description: 'Filter by assigned user ID (optional)' },
       },
     },
@@ -97,13 +99,13 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'get_employee_score',
-    description: "Get an employee's performance score breakdown",
+    description: "Get an employee's performance score breakdown. Use the employee's name — no ID needed.",
     input_schema: {
       type: 'object' as const,
       properties: {
-        userId: { type: 'string', description: 'The user ID to get score for' },
+        userName: { type: 'string', description: "The employee's name, e.g. 'Rosa', 'Miguel'. Partial names are OK." },
+        userId: { type: 'string', description: 'The user ID (optional — use userName instead if you know the name)' },
       },
-      required: ['userId'],
     },
   },
 ];
@@ -141,6 +143,16 @@ async function executeTool(
         if (toolInput.severity === 'immediate_interrupt' && actorRole === 'employee') {
           return `Error: Only mother or father can create immediate_interrupt tickets.`;
         }
+        // Resolve assignedUserName → assignedUserId if provided
+        let assignedUserId = toolInput.assignedUserId as string | undefined;
+        if (!assignedUserId && toolInput.assignedUserName) {
+          const found = await prisma.user.findFirst({
+            where: { name: { contains: toolInput.assignedUserName as string, mode: 'insensitive' } },
+            select: { id: true },
+          });
+          if (!found) return `Error: No employee found with name matching "${toolInput.assignedUserName}".`;
+          assignedUserId = found.id;
+        }
         const ticket = await prisma.ticket.create({
           data: {
             title: toolInput.title as string,
@@ -149,7 +161,7 @@ async function executeTool(
             category: toolInput.category as string,
             severity: toolInput.severity as any,
             isInspection: (toolInput.isInspection as boolean) ?? false,
-            assignedUserId: toolInput.assignedUserId as string | undefined,
+            assignedUserId,
             createdById: actorId,
             status: 'open',
           },
@@ -176,6 +188,13 @@ async function executeTool(
           where.assignedUserId = actorId;
         } else if (toolInput.assignedUserId) {
           where.assignedUserId = toolInput.assignedUserId;
+        } else if (toolInput.assignedUserName) {
+          const found = await prisma.user.findFirst({
+            where: { name: { contains: toolInput.assignedUserName as string, mode: 'insensitive' } },
+            select: { id: true },
+          });
+          if (!found) return `No employee found with name matching "${toolInput.assignedUserName}".`;
+          where.assignedUserId = found.id;
         }
 
         const tickets = await prisma.ticket.findMany({
@@ -281,17 +300,34 @@ async function executeTool(
       }
 
       case 'get_employee_score': {
+        // Resolve userName → userId if provided
+        let targetUserId = toolInput.userId as string | undefined;
+        if (!targetUserId && toolInput.userName) {
+          const found = await prisma.user.findFirst({
+            where: { name: { contains: toolInput.userName as string, mode: 'insensitive' } },
+            select: { id: true, name: true },
+          });
+          if (!found) return `No employee found with name matching "${toolInput.userName}".`;
+          targetUserId = found.id;
+        }
+        // Default to own score if no identifier provided
+        if (!targetUserId) targetUserId = actorId;
+
         // Employees can only view their own score
-        if (actorRole === 'employee' && toolInput.userId !== actorId) {
+        if (actorRole === 'employee' && targetUserId !== actorId) {
           return `Error: Employees can only view their own score.`;
         }
+
         const score = await prisma.scoreRecord.findFirst({
-          where: { userId: toolInput.userId as string },
+          where: { userId: targetUserId },
           orderBy: { computedAt: 'desc' },
           include: { user: { select: { name: true } } },
         });
 
-        if (!score) return `No score record found for this employee yet.`;
+        if (!score) {
+          const emp = await prisma.user.findUnique({ where: { id: targetUserId }, select: { name: true } });
+          return `No score record found for ${emp?.name ?? 'this employee'} yet. Scores are computed after ticket activity.`;
+        }
 
         return `${score.user.name}'s latest score:\n• Total: ${score.totalScore.toFixed(1)}\n• Quality: ${score.qualityScore.toFixed(1)} | Consistency: ${score.consistencyScore.toFixed(1)} | Speed: ${score.speedScore.toFixed(1)} | Volume: ${score.volumeScore.toFixed(1)}`;
       }
