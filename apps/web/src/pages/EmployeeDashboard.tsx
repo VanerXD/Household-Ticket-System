@@ -303,7 +303,6 @@ const CATEGORIES = [
 ];
 
 function CreateTicketModal({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
   const createTicket = useCreateTicket();
   const [form, setForm] = useState({
     area: '',
