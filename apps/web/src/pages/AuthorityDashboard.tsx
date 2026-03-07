@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets, useTransitionTicket, useCreateTicket, useDeleteTicket, type Ticket } from '../hooks/useTickets';
+import { useTickets, useTicket, useTransitionTicket, useCreateTicket, useDeleteTicket, useEditTicket, useFieldChanges, type Ticket, type FieldChange } from '../hooks/useTickets';
 import { useTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate, type RecurringTemplate } from '../hooks/useRecurring';
 import { WeeklyReportContent } from './WeeklyReport';
 import { formatTimeRemaining, formatDate } from '../lib/time';
@@ -90,6 +90,397 @@ const EMPTY_FORM = { title: '', description: '', area: '', category: '', severit
 
 type Employee = { id: string; name: string; specialty?: string; role: string; latestScore?: { totalScore: number; qualityScore: number; consistencyScore: number; speedScore: number; volumeScore: number } };
 
+const SEVERITY_OPTIONS = [
+  { value: 'minor', label: 'Minor', color: 'border-green-500 bg-green-50 text-green-700' },
+  { value: 'needs_fix_today', label: 'Fix Today', color: 'border-yellow-500 bg-yellow-50 text-yellow-700' },
+  { value: 'immediate_interrupt', label: 'URGENT', color: 'border-red-500 bg-red-50 text-red-700' },
+];
+
+function ChangeHistoryTab({ ticketId }: { ticketId: string }) {
+  const { data: changes = [], isLoading } = useFieldChanges(ticketId);
+  if (isLoading) return <p className="text-sm text-gray-400 py-4 text-center">Loading...</p>;
+  if (changes.length === 0) return <p className="text-sm text-gray-400 py-4 text-center">No changes recorded.</p>;
+  return (
+    <div className="space-y-2">
+      {changes.map((c: FieldChange) => (
+        <div key={c.id} className="border rounded-lg p-3 text-sm">
+          <div className="flex justify-between items-start">
+            <span className="font-medium text-gray-800">{c.changedBy.name}</span>
+            <span className="text-xs text-gray-400">{formatDate(c.createdAt)}</span>
+          </div>
+          <p className="text-gray-600 mt-1">
+            <span className="font-medium">{c.fieldName}</span>:{' '}
+            <span className="text-red-500 line-through">{c.oldValue ?? '(empty)'}</span>
+            {' → '}
+            <span className="text-green-600">{c.newValue ?? '(empty)'}</span>
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TicketDetailModal({
+  ticket, employees, editMode, editForm, detailTab, deletingId, editMutation,
+  onClose, onSetEditMode, onSetEditForm, onSetDetailTab, onTransition, onDelete, onSetDeletingId, userRole, t,
+}: {
+  ticket: Ticket;
+  employees: Employee[];
+  editMode: boolean;
+  editForm: Record<string, unknown>;
+  detailTab: 'details' | 'history';
+  deletingId: string | null;
+  editMutation: ReturnType<typeof useEditTicket>;
+  onClose: () => void;
+  onSetEditMode: (v: boolean) => void;
+  onSetEditForm: (v: Record<string, unknown>) => void;
+  onSetDetailTab: (v: 'details' | 'history') => void;
+  onTransition: (status: string, note?: string) => void;
+  onDelete: () => void;
+  onSetDeletingId: (v: string | null) => void;
+  userRole: string;
+  t: (key: string) => string;
+}) {
+  const ef = ticket.editableFields ?? [];
+  const canEdit = ef.length > 0;
+  const isTerminal = ticket.status === 'closed' || ticket.status === 'skipped';
+
+  function handleSaveEdit() {
+    const changes: Record<string, unknown> = {};
+    if (ef.includes('title') && editForm.title !== ticket.title) changes.title = editForm.title;
+    if (ef.includes('description') && editForm.description !== ticket.description) changes.description = editForm.description;
+    if (ef.includes('severity') && editForm.severity !== ticket.severity) changes.severity = editForm.severity;
+    if (ef.includes('area') && editForm.area !== ticket.area) changes.area = editForm.area;
+    if (ef.includes('category') && editForm.category !== ticket.category) changes.category = editForm.category;
+    if (ef.includes('assignedUserId')) {
+      const newVal = (editForm.assignedUserId as string) || null;
+      const oldVal = ticket.assignedUserId ?? null;
+      if (newVal !== oldVal) changes.assignedUserId = newVal;
+    }
+    if (ef.includes('dueAt')) {
+      const newVal = editForm.dueAt ? new Date(editForm.dueAt as string).toISOString() : null;
+      const oldVal = ticket.dueAt ?? null;
+      if (newVal !== oldVal) changes.dueAt = newVal;
+    }
+    if (ef.includes('isInspection') && editForm.isInspection !== ticket.isInspection) changes.isInspection = editForm.isInspection;
+
+    if (Object.keys(changes).length === 0) {
+      onSetEditMode(false);
+      return;
+    }
+    editMutation.mutate({ id: ticket.id, changes }, { onSuccess: () => onSetEditMode(false) });
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        {/* Header */}
+        <div className="flex items-start justify-between p-5 border-b">
+          <div className="flex-1 min-w-0 pr-4">
+            {editMode && ef.includes('title') ? (
+              <input
+                value={editForm.title as string}
+                onChange={(e) => onSetEditForm({ ...editForm, title: e.target.value })}
+                className="w-full border rounded-lg px-3 py-1.5 text-base font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            ) : (
+              <h2 className="font-bold text-gray-900 text-base leading-snug">{ticket.title}</h2>
+            )}
+            <p className="text-xs text-gray-400 mt-0.5">{ticket.area} › {ticket.category}</p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0">✕</button>
+        </div>
+
+        {/* Tab bar */}
+        <div className="flex border-b">
+          <button
+            onClick={() => onSetDetailTab('details')}
+            className={`flex-1 py-2 text-sm font-medium text-center border-b-2 transition-colors ${detailTab === 'details' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+          >
+            {t('ticket.description') || 'Details'}
+          </button>
+          <button
+            onClick={() => onSetDetailTab('history')}
+            className={`flex-1 py-2 text-sm font-medium text-center border-b-2 transition-colors ${detailTab === 'history' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+          >
+            {t('ticket.changeHistory')}
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {detailTab === 'history' ? (
+            <ChangeHistoryTab ticketId={ticket.id} />
+          ) : (
+            <>
+              {/* Badges */}
+              <div className="flex flex-wrap gap-2">
+                <StatusChip status={ticket.status} />
+                <SeverityBadge severity={ticket.severity} />
+                {ticket.recurringTemplate && (
+                  <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">🔄 Recurring ({ticket.recurringTemplate.frequency})</span>
+                )}
+                {ticket.isRepeatIssue && (
+                  <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">⚠️ Repeat issue</span>
+                )}
+                {ticket.isInspection && (
+                  <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">🔍 Inspection</span>
+                )}
+              </div>
+
+              {/* Editable severity */}
+              {editMode && ef.includes('severity') && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">{t('ticket.severity')}</p>
+                  <div className="flex gap-2">
+                    {SEVERITY_OPTIONS.map((s) => (
+                      <button
+                        key={s.value}
+                        type="button"
+                        onClick={() => onSetEditForm({ ...editForm, severity: s.value })}
+                        className={`flex-1 py-2 rounded-lg border-2 text-xs font-semibold transition-colors ${editForm.severity === s.value ? s.color : 'border-gray-200 text-gray-500'}`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Description */}
+              <div>
+                <p className="text-xs font-medium text-gray-500 uppercase mb-1">{t('ticket.description')}</p>
+                {editMode && ef.includes('description') ? (
+                  <textarea
+                    rows={3}
+                    value={editForm.description as string}
+                    onChange={(e) => onSetEditForm({ ...editForm, description: e.target.value })}
+                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                  />
+                ) : (
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{ticket.description || '—'}</p>
+                )}
+              </div>
+
+              {/* Editable area/category */}
+              {editMode && (ef.includes('area') || ef.includes('category')) && (
+                <div className="grid grid-cols-2 gap-3">
+                  {ef.includes('area') && (
+                    <div>
+                      <p className="text-xs font-medium text-gray-500 uppercase mb-1">{t('ticket.area')}</p>
+                      <select
+                        value={editForm.area as string}
+                        onChange={(e) => onSetEditForm({ ...editForm, area: e.target.value })}
+                        className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        {AREA_OPTIONS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  {ef.includes('category') && (
+                    <div>
+                      <p className="text-xs font-medium text-gray-500 uppercase mb-1">{t('ticket.category')}</p>
+                      <select
+                        value={editForm.category as string}
+                        onChange={(e) => onSetEditForm({ ...editForm, category: e.target.value })}
+                        className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        {CATEGORY_OPTIONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Meta grid */}
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <p className="text-xs text-gray-400">Assigned to</p>
+                  {editMode && ef.includes('assignedUserId') ? (
+                    <select
+                      value={editForm.assignedUserId as string}
+                      onChange={(e) => onSetEditForm({ ...editForm, assignedUserId: e.target.value })}
+                      className="w-full border rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Unassigned</option>
+                      {employees.filter((e) => e.role === 'employee').map((e) => (
+                        <option key={e.id} value={e.id}>{e.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="font-medium text-gray-800">{ticket.assignedUser?.name ?? '—'}</p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400">Created</p>
+                  <p className="font-medium text-gray-800">{formatDate(ticket.createdAt)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400">Deadline</p>
+                  {editMode && ef.includes('dueAt') ? (
+                    <input
+                      type="datetime-local"
+                      value={editForm.dueAt as string}
+                      onChange={(e) => onSetEditForm({ ...editForm, dueAt: e.target.value })}
+                      className="w-full border rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  ) : ticket.dueAt ? (
+                    <>
+                      <p className="font-medium text-gray-800">{formatDate(ticket.dueAt)}</p>
+                      {ticket.submittedAt ? (
+                        <p className="text-xs mt-0.5">
+                          Submitted: <SubmissionTiming dueAt={ticket.dueAt} submittedAt={ticket.submittedAt} />
+                        </p>
+                      ) : (
+                        <p className={`text-xs mt-0.5 ${formatTimeRemaining(ticket.dueAt).color}`}>
+                          {formatTimeRemaining(ticket.dueAt).text}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="font-medium text-gray-800">—</p>
+                  )}
+                </div>
+                {ticket.submittedAt && !ticket.dueAt && (
+                  <div>
+                    <p className="text-xs text-gray-400">Submitted</p>
+                    <p className="font-medium text-gray-800">{formatDate(ticket.submittedAt)}</p>
+                  </div>
+                )}
+                {ticket.closedAt && (
+                  <div>
+                    <p className="text-xs text-gray-400">Closed</p>
+                    <p className="font-medium text-gray-800">{formatDate(ticket.closedAt)}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Editable isInspection */}
+              {editMode && ef.includes('isInspection') && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={editForm.isInspection as boolean}
+                    onChange={(e) => onSetEditForm({ ...editForm, isInspection: e.target.checked })}
+                    className="h-4 w-4 rounded border-gray-300 text-blue-600"
+                  />
+                  <span className="text-gray-700">Inspection (requires before + after photos)</span>
+                </label>
+              )}
+
+              {/* Checklist (read-only for authority) */}
+              {ticket.checklistItems?.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">
+                    Checklist ({ticket.checklistItems.filter((i) => i.checked).length}/{ticket.checklistItems.length} done)
+                  </p>
+                  <div className="space-y-1">
+                    {ticket.checklistItems.map((item) => (
+                      <div key={item.id} className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-sm ${item.checked ? 'bg-green-50 border-green-200 text-green-800' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
+                        <span className="mt-0.5 flex-shrink-0">{item.checked ? '✅' : '⬜'}</span>
+                        <span className={item.checked ? 'line-through opacity-70' : ''}>{item.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Photos */}
+              {ticket.photos.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">Photos ({ticket.photos.length})</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {ticket.photos.map((photo) => (
+                      <div key={photo.id} className="relative">
+                        <img src={photo.url} alt={photo.photoType} className="w-full h-36 object-cover rounded-lg border border-gray-200" />
+                        <span className="absolute bottom-1 left-1 text-xs bg-black/60 text-white px-1.5 py-0.5 rounded capitalize">{photo.photoType}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Voice memo */}
+              {ticket.voiceMemoUrl && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">🎙️ Voice Note</p>
+                  <audio src={ticket.voiceMemoUrl} controls className="w-full h-8" />
+                </div>
+              )}
+
+              {/* Edit save/cancel */}
+              {editMode && (
+                <div className="flex gap-2 pt-1 border-t">
+                  <button
+                    onClick={handleSaveEdit}
+                    disabled={editMutation.isPending}
+                    className="flex-1 bg-blue-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {editMutation.isPending ? 'Saving...' : t('ticket.saveChanges')}
+                  </button>
+                  <button
+                    onClick={() => onSetEditMode(false)}
+                    className="flex-1 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
+                  >
+                    {t('ticket.cancelEdit')}
+                  </button>
+                </div>
+              )}
+
+              {/* Actions */}
+              {!editMode && (ticket.status === 'needs_review' || ticket.recurringTemplate || userRole === 'mother' || canEdit) && (
+                <div className="flex gap-2 flex-wrap pt-1 border-t">
+                  {canEdit && !isTerminal && (
+                    <button
+                      onClick={() => onSetEditMode(true)}
+                      className="px-4 bg-blue-100 text-blue-700 py-2 rounded-lg text-sm font-medium hover:bg-blue-200"
+                    >
+                      {t('ticket.edit')}
+                    </button>
+                  )}
+                  {ticket.status === 'needs_review' && (
+                    <>
+                      <button
+                        onClick={() => onTransition('closed')}
+                        className="flex-1 bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700"
+                      >
+                        {t('ticket.close')}
+                      </button>
+                      <button
+                        onClick={() => onTransition('in_progress', 'rejected')}
+                        className="flex-1 bg-red-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-600"
+                      >
+                        {t('ticket.reject')}
+                      </button>
+                    </>
+                  )}
+                  {ticket.recurringTemplate && (ticket.status === 'open' || ticket.status === 'in_progress') && (
+                    <button
+                      onClick={() => onTransition('skipped')}
+                      className="px-4 bg-yellow-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-yellow-600"
+                    >
+                      Skip Task
+                    </button>
+                  )}
+                  {userRole === 'mother' && (
+                    deletingId === ticket.id ? (
+                      <>
+                        <button onClick={onDelete} className="px-4 bg-red-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700">Confirm Delete</button>
+                        <button onClick={() => onSetDeletingId(null)} className="px-4 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-50">Cancel</button>
+                      </>
+                    ) : (
+                      <button onClick={() => onSetDeletingId(ticket.id)} className="px-4 bg-gray-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700">🗑 Delete</button>
+                    )
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AuthorityDashboard() {
   const { t, i18n } = useTranslation();
   const { user, logout } = useAuth();
@@ -99,6 +490,7 @@ export function AuthorityDashboard() {
   const transition = useTransitionTicket();
   const createTicket = useCreateTicket();
   const deleteTicket = useDeleteTicket();
+  const editTicketMutation = useEditTicket();
   const createTemplate = useCreateTemplate();
   const updateTemplate = useUpdateTemplate();
   const deleteTemplate = useDeleteTemplate();
@@ -109,9 +501,14 @@ export function AuthorityDashboard() {
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const { data: selectedTicketDetail } = useTicket(selectedTicketId ?? '');
+  const selectedTicket = selectedTicketId ? (selectedTicketDetail ?? tickets.find((t) => t.id === selectedTicketId) ?? null) : null;
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [checklistItems, setChecklistItems] = useState<string[]>([]);
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState<Record<string, unknown>>({});
+  const [detailTab, setDetailTab] = useState<'details' | 'history'>('details');
 
   // Recurring template detail modal state
   const [selectedTemplate, setSelectedTemplate] = useState<RecurringTemplate | null>(null);
@@ -145,11 +542,7 @@ export function AuthorityDashboard() {
   }
 
   function handleTransition(id: string, status: string, note?: string) {
-    transition.mutate({ id, status, note }, {
-      onSuccess: (updated) => {
-        if (selectedTicket?.id === id) setSelectedTicket((prev) => prev ? { ...prev, status: updated.status } : prev);
-      },
-    });
+    transition.mutate({ id, status, note });
   }
 
   function handleCreate(e: React.FormEvent) {
@@ -334,7 +727,7 @@ export function AuthorityDashboard() {
                   </thead>
                   <tbody className="divide-y">
                     {sorted.map((ticket) => (
-                      <tr key={ticket.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => setSelectedTicket(ticket)}>
+                      <tr key={ticket.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => { setSelectedTicketId(ticket.id); setEditMode(false); setDetailTab('details'); }}>
                         <td className="px-4 py-3">
                           <div>
                             <span className="font-medium text-gray-900">{ticket.title}</span>
@@ -792,183 +1185,38 @@ export function AuthorityDashboard() {
 
       {/* ── TICKET DETAIL MODAL ── */}
       {selectedTicket && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setSelectedTicket(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            {/* Header */}
-            <div className="flex items-start justify-between p-5 border-b">
-              <div className="flex-1 min-w-0 pr-4">
-                <h2 className="font-bold text-gray-900 text-base leading-snug">{selectedTicket.title}</h2>
-                <p className="text-xs text-gray-400 mt-0.5">{selectedTicket.area} › {selectedTicket.category}</p>
-              </div>
-              <button onClick={() => setSelectedTicket(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0">✕</button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              {/* Badges */}
-              <div className="flex flex-wrap gap-2">
-                <StatusChip status={selectedTicket.status} />
-                <SeverityBadge severity={selectedTicket.severity} />
-                {selectedTicket.recurringTemplate && (
-                  <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">🔄 Recurring ({selectedTicket.recurringTemplate.frequency})</span>
-                )}
-                {selectedTicket.isRepeatIssue && (
-                  <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">⚠️ Repeat issue</span>
-                )}
-                {selectedTicket.isInspection && (
-                  <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">🔍 Inspection</span>
-                )}
-              </div>
-
-              {/* Description */}
-              {selectedTicket.description && (
-                <div>
-                  <p className="text-xs font-medium text-gray-500 uppercase mb-1">Description</p>
-                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{selectedTicket.description}</p>
-                </div>
-              )}
-
-              {/* Meta grid */}
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div>
-                  <p className="text-xs text-gray-400">Assigned to</p>
-                  <p className="font-medium text-gray-800">{selectedTicket.assignedUser?.name ?? '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-400">Created</p>
-                  <p className="font-medium text-gray-800">{formatDate(selectedTicket.createdAt)}</p>
-                </div>
-                {selectedTicket.dueAt && (
-                  <div>
-                    <p className="text-xs text-gray-400">Deadline</p>
-                    <p className="font-medium text-gray-800">{formatDate(selectedTicket.dueAt)}</p>
-                    {selectedTicket.submittedAt ? (
-                      <p className="text-xs mt-0.5">
-                        Submitted: <SubmissionTiming dueAt={selectedTicket.dueAt} submittedAt={selectedTicket.submittedAt} />
-                      </p>
-                    ) : (
-                      <p className={`text-xs mt-0.5 ${formatTimeRemaining(selectedTicket.dueAt).color}`}>
-                        {formatTimeRemaining(selectedTicket.dueAt).text}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {selectedTicket.submittedAt && !selectedTicket.dueAt && (
-                  <div>
-                    <p className="text-xs text-gray-400">Submitted</p>
-                    <p className="font-medium text-gray-800">{formatDate(selectedTicket.submittedAt)}</p>
-                  </div>
-                )}
-                {selectedTicket.closedAt && (
-                  <div>
-                    <p className="text-xs text-gray-400">Closed</p>
-                    <p className="font-medium text-gray-800">{formatDate(selectedTicket.closedAt)}</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Checklist (read-only for authority) */}
-              {selectedTicket.checklistItems?.length > 0 && (
-                <div>
-                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">
-                    Checklist ({selectedTicket.checklistItems.filter((i) => i.checked).length}/{selectedTicket.checklistItems.length} done)
-                  </p>
-                  <div className="space-y-1">
-                    {selectedTicket.checklistItems.map((item) => (
-                      <div key={item.id} className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-sm ${item.checked ? 'bg-green-50 border-green-200 text-green-800' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
-                        <span className="mt-0.5 flex-shrink-0">{item.checked ? '✅' : '⬜'}</span>
-                        <span className={item.checked ? 'line-through opacity-70' : ''}>{item.text}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Photos */}
-              {selectedTicket.photos.length > 0 && (
-                <div>
-                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">Photos ({selectedTicket.photos.length})</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {selectedTicket.photos.map((photo) => (
-                      <div key={photo.id} className="relative">
-                        <img
-                          src={photo.url}
-                          alt={photo.photoType}
-                          className="w-full h-36 object-cover rounded-lg border border-gray-200"
-                        />
-                        <span className="absolute bottom-1 left-1 text-xs bg-black/60 text-white px-1.5 py-0.5 rounded capitalize">
-                          {photo.photoType}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Voice memo */}
-              {selectedTicket.voiceMemoUrl && (
-                <div>
-                  <p className="text-xs font-medium text-gray-500 uppercase mb-2">🎙️ Voice Note</p>
-                  <audio src={selectedTicket.voiceMemoUrl} controls className="w-full h-8" />
-                </div>
-              )}
-
-              {/* Actions */}
-              {(selectedTicket.status === 'needs_review' || selectedTicket.recurringTemplate || user?.role === 'mother') && (
-                <div className="flex gap-2 flex-wrap pt-1 border-t">
-                  {selectedTicket.status === 'needs_review' && (
-                    <>
-                      <button
-                        onClick={() => { handleTransition(selectedTicket.id, 'closed'); setSelectedTicket(null); }}
-                        className="flex-1 bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700"
-                      >
-                        {t('ticket.close')}
-                      </button>
-                      <button
-                        onClick={() => { handleTransition(selectedTicket.id, 'in_progress', 'rejected'); setSelectedTicket(null); }}
-                        className="flex-1 bg-red-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-600"
-                      >
-                        {t('ticket.reject')}
-                      </button>
-                    </>
-                  )}
-                  {selectedTicket.recurringTemplate && (selectedTicket.status === 'open' || selectedTicket.status === 'in_progress') && (
-                    <button
-                      onClick={() => { handleTransition(selectedTicket.id, 'skipped'); setSelectedTicket(null); }}
-                      className="px-4 bg-yellow-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-yellow-600"
-                    >
-                      Skip Task
-                    </button>
-                  )}
-                  {user?.role === 'mother' && (
-                    deletingId === selectedTicket.id ? (
-                      <>
-                        <button
-                          onClick={() => deleteTicket.mutate(selectedTicket.id, { onSuccess: () => { setDeletingId(null); setSelectedTicket(null); } })}
-                          className="px-4 bg-red-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
-                        >
-                          Confirm Delete
-                        </button>
-                        <button
-                          onClick={() => setDeletingId(null)}
-                          className="px-4 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
-                        >
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        onClick={() => setDeletingId(selectedTicket.id)}
-                        className="px-4 bg-gray-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700"
-                      >
-                        🗑 Delete
-                      </button>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <TicketDetailModal
+          ticket={selectedTicket}
+          employees={employees}
+          editMode={editMode}
+          editForm={editForm}
+          detailTab={detailTab}
+          deletingId={deletingId}
+          editMutation={editTicketMutation}
+          onClose={() => setSelectedTicketId(null)}
+          onSetEditMode={(mode) => {
+            if (mode) {
+              setEditForm({
+                title: selectedTicket.title,
+                description: selectedTicket.description,
+                severity: selectedTicket.severity,
+                area: selectedTicket.area,
+                category: selectedTicket.category,
+                assignedUserId: selectedTicket.assignedUserId ?? '',
+                dueAt: selectedTicket.dueAt ? selectedTicket.dueAt.slice(0, 16) : '',
+                isInspection: selectedTicket.isInspection,
+              });
+            }
+            setEditMode(mode);
+          }}
+          onSetEditForm={setEditForm}
+          onSetDetailTab={setDetailTab}
+          onTransition={(status, note) => { handleTransition(selectedTicket.id, status, note); setSelectedTicketId(null); }}
+          onDelete={() => deleteTicket.mutate(selectedTicket.id, { onSuccess: () => { setDeletingId(null); setSelectedTicketId(null); } })}
+          onSetDeletingId={setDeletingId}
+          userRole={user?.role ?? ''}
+          t={t}
+        />
       )}
 
       {/* ── RECURRING TEMPLATE DETAIL MODAL ── */}

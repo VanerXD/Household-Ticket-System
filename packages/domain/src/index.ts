@@ -7,3 +7,6 @@ export type { ScoringInput, ScoreBreakdown, TicketHistory, Period, TicketEventTy
 
 export { isRepeatIssue } from './repeatIssueDetector';
 export type { NewTicketInfo, ClosedTicketSummary, RepeatIssueResult } from './repeatIssueDetector';
+
+export { getEditableFields, validateEdit, TicketEditError } from './ticketEditPermissions';
+export type { EditableField, EditContext } from './ticketEditPermissions';

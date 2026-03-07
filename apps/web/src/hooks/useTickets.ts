@@ -28,6 +28,7 @@ export interface Ticket {
   dueAt?: string;
   submittedAt?: string;
   voiceMemoUrl?: string;
+  editableFields?: string[];
 }
 
 export function useTickets(filters?: { status?: string; assignedUserId?: string; area?: string }) {
@@ -119,6 +120,40 @@ export function useEmployees() {
       return res.data.data.employees as Employee[];
     },
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useEditTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, changes }: { id: string; changes: Record<string, unknown> }) => {
+      const res = await client.patch(`/tickets/${id}`, changes);
+      return res.data.data.ticket;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['tickets'] });
+      qc.invalidateQueries({ queryKey: ['ticket'] });
+    },
+  });
+}
+
+export interface FieldChange {
+  id: string;
+  fieldName: string;
+  oldValue: string | null;
+  newValue: string | null;
+  createdAt: string;
+  changedBy: { id: string; name: string; role: string };
+}
+
+export function useFieldChanges(ticketId: string) {
+  return useQuery({
+    queryKey: ['ticket', ticketId, 'changes'],
+    queryFn: async () => {
+      const res = await client.get(`/tickets/${ticketId}/changes`);
+      return res.data.data.changes as FieldChange[];
+    },
+    enabled: !!ticketId,
   });
 }
 

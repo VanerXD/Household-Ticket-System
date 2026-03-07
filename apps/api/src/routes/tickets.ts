@@ -6,9 +6,12 @@ import { requireRole } from '../middleware/rbac';
 import {
   createTicket,
   transitionTicket,
+  editTicket,
   getTickets,
   getTicketById,
+  getFieldChanges,
   TicketTransitionError,
+  TicketEditError,
 } from '../services/ticketService';
 import { prisma } from '../lib/prisma';
 import type { TicketStatus, Severity } from '@prisma/client';
@@ -86,6 +89,17 @@ router.get(
   }
 );
 
+// GET /api/tickets/:id/changes — authority only, field change history
+router.get(
+  '/:id/changes',
+  authenticate,
+  requireRole('mother', 'father'),
+  async (req: Request, res: Response): Promise<void> => {
+    const changes = await getFieldChanges(req.params.id);
+    res.json({ success: true, data: { changes } });
+  }
+);
+
 // POST /api/tickets
 router.post('/', authenticate, async (req: Request, res: Response): Promise<void> => {
   const parsed = createTicketSchema.safeParse(req.body);
@@ -124,6 +138,7 @@ router.delete(
     // Delete dependents first (no cascade on audit log by design)
     await prisma.ticketPhoto.deleteMany({ where: { ticketId: id } });
     await prisma.ticketAuditLog.deleteMany({ where: { ticketId: id } });
+    await (prisma as any).ticketFieldChangeLog.deleteMany({ where: { ticketId: id } });
     await prisma.recurringInstance.deleteMany({ where: { ticketId: id } });
     await prisma.ticket.delete({ where: { id } });
 
@@ -139,6 +154,49 @@ router.delete(
     res.json({ success: true, data: { message: 'Ticket deleted' } });
   }
 );
+
+// PATCH /api/tickets/:id — edit ticket fields
+const editTicketSchema = z.object({
+  title: z.string().min(1).max(255).optional(),
+  description: z.string().optional(),
+  severity: z.enum(['minor', 'needs_fix_today', 'immediate_interrupt']).optional(),
+  area: z.string().min(1).optional(),
+  category: z.string().min(1).optional(),
+  assignedUserId: z.string().nullable().optional(),
+  dueAt: z.string().datetime().nullable().optional(),
+  isInspection: z.boolean().optional(),
+});
+
+router.patch('/:id', authenticate, async (req: Request, res: Response): Promise<void> => {
+  const parsed = editTicketSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, error: parsed.error.flatten() });
+    return;
+  }
+
+  const changes: Record<string, unknown> = { ...parsed.data };
+  if (changes.dueAt !== undefined) {
+    changes.dueAt = changes.dueAt ? new Date(changes.dueAt as string) : null;
+  }
+
+  try {
+    const ticket = await editTicket({
+      ticketId: req.params.id,
+      actorId: req.user.sub,
+      actorRole: req.user.role,
+      changes: changes as any,
+    });
+
+    res.json({ success: true, data: { ticket } });
+  } catch (err) {
+    if (err instanceof TicketEditError) {
+      res.status(403).json({ success: false, error: err.message });
+      return;
+    }
+    const message = err instanceof Error ? err.message : 'Edit failed';
+    res.status(400).json({ success: false, error: message });
+  }
+});
 
 // PATCH /api/tickets/:id/status
 router.patch('/:id/status', authenticate, async (req: Request, res: Response): Promise<void> => {

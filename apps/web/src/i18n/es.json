@@ -42,7 +42,13 @@
     "startTask": "Iniciar Tarea",
     "close": "Marcar Completo",
     "reject": "Regresar",
-    "addPhoto": "Agregar Foto"
+    "addPhoto": "Agregar Foto",
+    "edit": "Editar",
+    "saveChanges": "Guardar Cambios",
+    "cancelEdit": "Cancelar",
+    "editSuccess": "Cambios guardados",
+    "changeHistory": "Historial",
+    "fieldChanged": "cambió"
   },
   "score": {
     "title": "Mi Puntuación",

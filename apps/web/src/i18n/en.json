@@ -42,7 +42,13 @@
     "startTask": "Start Task",
     "close": "Mark Complete",
     "reject": "Send Back",
-    "addPhoto": "Add Photo"
+    "addPhoto": "Add Photo",
+    "edit": "Edit",
+    "saveChanges": "Save Changes",
+    "cancelEdit": "Cancel",
+    "editSuccess": "Changes saved",
+    "changeHistory": "History",
+    "fieldChanged": "changed"
   },
   "score": {
     "title": "My Score",

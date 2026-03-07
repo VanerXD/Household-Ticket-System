@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { useTickets, useTransitionTicket, useToggleChecklistItem, useCreateTicket, useUploadVoiceMemo, useEmployees } from '../hooks/useTickets';
+import { useTickets, useTicket, useTransitionTicket, useToggleChecklistItem, useCreateTicket, useUploadVoiceMemo, useEmployees, useEditTicket } from '../hooks/useTickets';
 import { useScore } from '../hooks/useScore';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { StatusChip } from '../components/StatusChip';
@@ -98,16 +98,41 @@ function VoiceRecorder({ onRecorded }: { onRecorded: (blob: Blob | null) => void
 }
 
 // ── Employee ticket modal ──────────────────────────────────────────────────
-function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () => void }) {
+function EmployeeTicketModal({ ticket: listTicket, onClose }: { ticket: Ticket; onClose: () => void }) {
   const { t } = useTranslation();
+  const { data: detailTicket } = useTicket(listTicket.id);
+  const ticket = detailTicket ?? listTicket;
   const transition = useTransitionTicket();
   const toggleChecklist = useToggleChecklistItem();
   const uploadVoice = useUploadVoiceMemo();
+  const editMutation = useEditTicket();
   const [locallyUploaded, setLocallyUploaded] = useState<string[]>([]);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [voiceBlob, setVoiceBlob] = useState<Blob | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [editingDesc, setEditingDesc] = useState(false);
+  const [editTitle, setEditTitle] = useState(ticket.title);
+  const [editDesc, setEditDesc] = useState(ticket.description);
   // Optimistic local overrides for checklist: { itemId: checkedState }
   const [localChecked, setLocalChecked] = useState<Record<string, boolean>>({});
+
+  const ef = ticket.editableFields ?? [];
+  const canEditTitle = ef.includes('title');
+  const canEditDesc = ef.includes('description');
+
+  function saveTitle() {
+    if (editTitle.trim() && editTitle !== ticket.title) {
+      editMutation.mutate({ id: ticket.id, changes: { title: editTitle.trim() } });
+    }
+    setEditingTitle(false);
+  }
+
+  function saveDesc() {
+    if (editDesc !== ticket.description) {
+      editMutation.mutate({ id: ticket.id, changes: { description: editDesc } });
+    }
+    setEditingDesc(false);
+  }
 
   // Merge server-side photo types with types uploaded this session
   const uploadedTypes = [
@@ -165,7 +190,26 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
         {/* Header */}
         <div className="flex items-start justify-between p-5 border-b">
           <div className="flex-1 min-w-0 pr-4">
-            <h2 className="font-bold text-gray-900 text-base leading-snug">{ticket.title}</h2>
+            {editingTitle ? (
+              <div className="flex gap-2 items-center">
+                <input
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') saveTitle(); if (e.key === 'Escape') setEditingTitle(false); }}
+                  autoFocus
+                  className="flex-1 border rounded-lg px-2 py-1 text-base font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button onClick={saveTitle} className="text-green-600 text-sm font-medium">Save</button>
+                <button onClick={() => setEditingTitle(false)} className="text-gray-400 text-sm">Cancel</button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                <h2 className="font-bold text-gray-900 text-base leading-snug">{ticket.title}</h2>
+                {canEditTitle && (
+                  <button onClick={() => { setEditTitle(ticket.title); setEditingTitle(true); }} className="text-gray-400 hover:text-blue-500 text-sm flex-shrink-0">✏️</button>
+                )}
+              </div>
+            )}
             <p className="text-xs text-gray-400 mt-0.5">{ticket.area} › {ticket.category}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none flex-shrink-0">✕</button>
@@ -185,12 +229,31 @@ function EmployeeTicketModal({ ticket, onClose }: { ticket: Ticket; onClose: () 
           </div>
 
           {/* Description */}
-          {ticket.description && (
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase mb-1">Description</p>
-              <p className="text-sm text-gray-700 whitespace-pre-wrap">{ticket.description}</p>
+          <div>
+            <div className="flex items-center gap-1 mb-1">
+              <p className="text-xs font-medium text-gray-500 uppercase">Description</p>
+              {canEditDesc && !editingDesc && (
+                <button onClick={() => { setEditDesc(ticket.description); setEditingDesc(true); }} className="text-gray-400 hover:text-blue-500 text-xs">✏️</button>
+              )}
             </div>
-          )}
+            {editingDesc ? (
+              <div className="space-y-2">
+                <textarea
+                  rows={3}
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  autoFocus
+                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                />
+                <div className="flex gap-2">
+                  <button onClick={saveDesc} className="text-green-600 text-sm font-medium">Save</button>
+                  <button onClick={() => setEditingDesc(false)} className="text-gray-400 text-sm">Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-700 whitespace-pre-wrap">{ticket.description || '—'}</p>
+            )}
+          </div>
 
           {/* Checklist */}
           {checklistItems.length > 0 && (

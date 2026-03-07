@@ -1,9 +1,11 @@
 import { prisma } from '../lib/prisma';
 import { validateTransition, TicketTransitionError } from '@household/domain';
 import { isRepeatIssue } from '@household/domain';
+import { validateEdit, getEditableFields, TicketEditError } from '@household/domain';
+import type { EditContext, EditableField } from '@household/domain';
 import type { Ticket, TicketStatus, Severity, Role } from '@prisma/client';
 
-export { TicketTransitionError };
+export { TicketTransitionError, TicketEditError };
 
 export interface CreateTicketInput {
   title: string;
@@ -285,5 +287,158 @@ export async function getTicketById(ticketId: string, requestorId: string, reque
     return null;
   }
 
-  return ticket;
+  // Compute editable fields for this ticket/actor
+  const editContext: EditContext = {
+    status: ticket.status as import('@household/domain').TicketStatus,
+    assignedUserId: ticket.assignedUserId ?? undefined,
+    createdById: ticket.createdById,
+    hasPhotos: ticket.photos.length > 0,
+  };
+  const editableFields = getEditableFields(
+    requestorRole as import('@household/domain').Role,
+    editContext,
+    requestorId
+  );
+
+  return { ...ticket, editableFields };
+}
+
+export interface EditTicketInput {
+  ticketId: string;
+  actorId: string;
+  actorRole: string;
+  changes: Partial<{
+    title: string;
+    description: string;
+    severity: Severity;
+    area: string;
+    category: string;
+    assignedUserId: string | null;
+    dueAt: Date | null;
+    isInspection: boolean;
+  }>;
+}
+
+/**
+ * Edits ticket fields with permission checks and change logging.
+ */
+export async function editTicket(input: EditTicketInput): Promise<Ticket> {
+  const { ticketId, actorId, actorRole, changes } = input;
+
+  const dbAny = prisma as any;
+  const ticket = await dbAny.ticket.findUnique({
+    where: { id: ticketId },
+    include: { photos: { select: { id: true } } },
+  });
+
+  if (!ticket) {
+    throw new Error(`Ticket ${ticketId} not found`);
+  }
+
+  const editContext: EditContext = {
+    status: ticket.status as import('@household/domain').TicketStatus,
+    assignedUserId: ticket.assignedUserId ?? undefined,
+    createdById: ticket.createdById,
+    hasPhotos: ticket.photos.length > 0,
+  };
+
+  const fieldNames = Object.keys(changes);
+  validateEdit(
+    actorRole as import('@household/domain').Role,
+    editContext,
+    actorId,
+    fieldNames
+  );
+
+  // Build change log entries by comparing old vs new
+  const changeLogs: Array<{ fieldName: string; oldValue: string | null; newValue: string | null }> = [];
+  const updateData: Record<string, unknown> = {};
+
+  for (const field of fieldNames) {
+    const newVal = (changes as Record<string, unknown>)[field];
+    const oldVal = ticket[field];
+
+    // Only log if actually changed
+    const oldStr = oldVal == null ? null : String(oldVal instanceof Date ? oldVal.toISOString() : oldVal);
+    const newStr = newVal == null ? null : String(newVal instanceof Date ? (newVal as Date).toISOString() : newVal);
+
+    if (oldStr !== newStr) {
+      changeLogs.push({ fieldName: field, oldValue: oldStr, newValue: newStr });
+      updateData[field] = newVal;
+    }
+  }
+
+  if (changeLogs.length === 0) {
+    return ticket;
+  }
+
+  // If area/category changed, re-run repeat issue detection
+  if (updateData.area || updateData.category) {
+    const newArea = (updateData.area as string) ?? ticket.area;
+    const newCategory = (updateData.category as string) ?? ticket.category;
+
+    const recentClosed = await prisma.ticket.findMany({
+      where: {
+        area: newArea,
+        category: newCategory,
+        status: 'closed',
+        closedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        id: { not: ticketId },
+      },
+      select: { id: true, area: true, category: true, closedAt: true },
+    });
+
+    const repeatResult = isRepeatIssue(
+      { area: newArea, category: newCategory, createdAt: new Date() },
+      recentClosed.map((t) => ({
+        id: t.id,
+        area: t.area,
+        category: t.category,
+        closedAt: t.closedAt!,
+      }))
+    );
+
+    updateData.isRepeatIssue = repeatResult.isRepeat;
+    updateData.previousTicketId = repeatResult.previousTicketId ?? null;
+  }
+
+  // Persist everything in a transaction
+  const editedFields = changeLogs.map((c) => c.fieldName).join(', ');
+
+  const [updated] = await (prisma as any).$transaction([
+    (prisma as any).ticket.update({
+      where: { id: ticketId },
+      data: updateData,
+    }),
+    ...(changeLogs.map((log) =>
+      (prisma as any).ticketFieldChangeLog.create({
+        data: {
+          ticketId,
+          changedById: actorId,
+          fieldName: log.fieldName,
+          oldValue: log.oldValue,
+          newValue: log.newValue,
+        },
+      })
+    )),
+    prisma.ticketAuditLog.create({
+      data: {
+        ticketId,
+        changedById: actorId,
+        fromStatus: ticket.status,
+        toStatus: ticket.status,
+        note: `edited: ${editedFields}`,
+      },
+    }),
+  ]);
+
+  return updated;
+}
+
+export async function getFieldChanges(ticketId: string) {
+  return (prisma as any).ticketFieldChangeLog.findMany({
+    where: { ticketId },
+    include: { changedBy: { select: { id: true, name: true, role: true } } },
+    orderBy: { createdAt: 'desc' },
+  });
 }

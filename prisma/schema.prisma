@@ -62,6 +62,7 @@ model User {
   revokedTokens              RevokedToken[]
   recurringTemplates         RecurringTemplate[]
   assignedRecurringTemplates RecurringTemplate[]  @relation("TemplateAssignedUser")
+  fieldChanges               TicketFieldChangeLog[] @relation("FieldChanges")
 }
 
 model Ticket {
@@ -95,6 +96,7 @@ model Ticket {
   auditLogs           TicketAuditLog[]
   recurringInstances  RecurringInstance[]
   checklistItems      TicketChecklistItem[]
+  fieldChanges        TicketFieldChangeLog[]
 }
 
 model TicketPhoto {
@@ -193,6 +195,19 @@ model ScoreRecord {
 
   // Relations
   user              User     @relation(fields: [userId], references: [id])
+}
+
+model TicketFieldChangeLog {
+  id          String   @id @default(cuid())
+  ticketId    String
+  changedById String
+  fieldName   String
+  oldValue    String?
+  newValue    String?
+  createdAt   DateTime @default(now())
+
+  ticket      Ticket   @relation(fields: [ticketId], references: [id])
+  changedBy   User     @relation("FieldChanges", fields: [changedById], references: [id])
 }
 
 model RevokedToken {
