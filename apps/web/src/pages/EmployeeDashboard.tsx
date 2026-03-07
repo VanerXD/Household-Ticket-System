@@ -536,7 +536,7 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
         <form onSubmit={handleSubmit} className="p-5 space-y-5">
           {/* Area selection */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">📍 Where is the issue?</label>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">📍 Where is the issue?<span className="text-red-500 ml-0.5">*</span></label>
             <div className="grid grid-cols-3 gap-2">
               {AREAS.map((a) => (
                 <button
@@ -558,7 +558,7 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
 
           {/* Category selection */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">🔍 What kind of issue?</label>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">🔍 What kind of issue?<span className="text-red-500 ml-0.5">*</span></label>
             <div className="grid grid-cols-3 gap-2">
               {CATEGORIES.map((c) => (
                 <button
@@ -594,7 +594,7 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
 
           {/* Title */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1">📝 Describe the issue</label>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">📝 Describe the issue<span className="text-red-500 ml-0.5">*</span></label>
             <input
               required
               placeholder="e.g. Sink is clogged, lights not working…"

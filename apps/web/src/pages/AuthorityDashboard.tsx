@@ -953,13 +953,16 @@ export function AuthorityDashboard() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
             <h2 className="text-lg font-bold text-gray-900 mb-4">New Ticket</h2>
             <form onSubmit={handleCreate} className="space-y-3">
-              <input
-                required
-                placeholder="Title"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Title<span className="text-red-500 ml-0.5">*</span></label>
+                <input
+                  required
+                  placeholder="Title"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
               <textarea
                 placeholder="Description"
                 value={form.description}
@@ -969,7 +972,7 @@ export function AuthorityDashboard() {
               />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-gray-500 mb-1">Area</label>
+                  <label className="block text-xs text-gray-500 mb-1">Area<span className="text-red-500 ml-0.5">*</span></label>
                   <select
                     required
                     value={form.area}
@@ -985,7 +988,7 @@ export function AuthorityDashboard() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-500 mb-1">Category</label>
+                  <label className="block text-xs text-gray-500 mb-1">Category<span className="text-red-500 ml-0.5">*</span></label>
                   <select
                     required
                     value={form.category}
@@ -1244,13 +1247,16 @@ export function AuthorityDashboard() {
             {editingTemplate ? (
               /* ── EDIT FORM ── */
               <form onSubmit={handleTemplateSave} className="p-5 space-y-3">
-                <input
-                  required
-                  placeholder="Title"
-                  value={templateForm.name}
-                  onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
-                  className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Name<span className="text-red-500 ml-0.5">*</span></label>
+                  <input
+                    required
+                    placeholder="Title"
+                    value={templateForm.name}
+                    onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
+                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
                 <textarea
                   placeholder="Description"
                   value={templateForm.description}
@@ -1260,7 +1266,7 @@ export function AuthorityDashboard() {
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-gray-500 mb-1">Area</label>
+                    <label className="block text-xs text-gray-500 mb-1">Area<span className="text-red-500 ml-0.5">*</span></label>
                     <select
                       required
                       value={templateForm.area}
@@ -1272,7 +1278,7 @@ export function AuthorityDashboard() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs text-gray-500 mb-1">Category</label>
+                    <label className="block text-xs text-gray-500 mb-1">Category<span className="text-red-500 ml-0.5">*</span></label>
                     <select
                       required
                       value={templateForm.category}
