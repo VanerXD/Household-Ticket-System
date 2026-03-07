@@ -260,6 +260,48 @@ async function main() {
   });
   console.log('  ✓ Ticket 5: Living room inspection (open, Rosa)');
 
+  // Ticket 6: Skipped — recurring kitchen cleaning skipped by authority
+  const ticket6 = await prisma.ticket.create({
+    data: {
+      title: 'Daily Kitchen Cleaning — skipped',
+      description: 'Skipped by authority for today.',
+      area: 'kitchen',
+      category: 'cleaning',
+      severity: 'minor' as Severity,
+      isInspection: false,
+      status: 'skipped',
+      assignedUserId: rosaId,
+      createdById: mariaId,
+      recurringTemplateId: dailyCleaningTemplate.id,
+    },
+  });
+  await prisma.recurringInstance.create({
+    data: {
+      templateId: dailyCleaningTemplate.id,
+      ticketId: ticket6.id,
+      scheduledFor: new Date(),
+    },
+  });
+  await prisma.ticketAuditLog.createMany({
+    data: [
+      {
+        ticketId: ticket6.id,
+        changedById: mariaId,
+        fromStatus: null,
+        toStatus: 'open',
+        note: 'Generated from daily kitchen cleaning',
+      },
+      {
+        ticketId: ticket6.id,
+        changedById: mariaId,
+        fromStatus: 'open',
+        toStatus: 'skipped',
+        note: 'Skipped by authority',
+      },
+    ],
+  });
+  console.log('  ✓ Ticket 6: Daily Kitchen Cleaning (skipped, Rosa)');
+
   console.log('\n✅ Seed complete!');
   console.log('\n📋 Login credentials:');
   console.log('   maria@house.local  / maria123  (mother)');

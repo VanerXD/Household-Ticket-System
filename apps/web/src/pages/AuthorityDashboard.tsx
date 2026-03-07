@@ -812,7 +812,14 @@ export function AuthorityDashboard() {
                   </tbody>
                 </table>
                 {sorted.length === 0 && (
-                  <p className="text-center text-gray-400 py-8">{t('ticket.noTasks')}</p>
+                  <div className="text-center py-12">
+                    <p className="text-4xl mb-3">📋</p>
+                    <p className="text-gray-400">
+                      {statusFilter
+                        ? t('ticket.noTasksFiltered', { status: t(`ticket.status.${statusFilter}`) })
+                        : t('ticket.noTasks')}
+                    </p>
+                  </div>
                 )}
               </div>
             )}

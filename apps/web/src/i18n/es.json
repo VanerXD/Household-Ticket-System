@@ -38,6 +38,7 @@
       "immediate_interrupt": "URGENTE"
     },
     "noTasks": "No hay tareas",
+    "noTasksFiltered": "No se encontraron tareas {{status}}",
     "submitForReview": "Enviar a Revisión",
     "startTask": "Iniciar Tarea",
     "close": "Marcar Completo",

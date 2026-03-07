@@ -38,6 +38,7 @@
       "immediate_interrupt": "URGENT"
     },
     "noTasks": "No tasks found",
+    "noTasksFiltered": "No {{status}} tasks found",
     "submitForReview": "Submit for Review",
     "startTask": "Start Task",
     "close": "Mark Complete",
