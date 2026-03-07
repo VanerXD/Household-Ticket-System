@@ -34,12 +34,12 @@ router.post(
   async (req: Request, res: Response): Promise<void> => {
     const parsed = uploadSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.flatten() });
+      res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
       return;
     }
 
     if (!req.file) {
-      res.status(400).json({ success: false, error: 'No photo file provided' });
+      res.status(400).json({ success: false, error: { code: 4001, message: 'No photo file provided' } });
       return;
     }
 
@@ -56,7 +56,7 @@ router.post(
       res.status(201).json({ success: true, data: { photo } });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Upload failed';
-      res.status(400).json({ success: false, error: message });
+      res.status(400).json({ success: false, error: { code: 4001, message } });
     }
   }
 );

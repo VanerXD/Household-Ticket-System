@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import client from '../api/client';
+import { extractApiError } from '../lib/errors';
 
 interface Props {
   ticketId: string;
@@ -32,9 +33,7 @@ export function PhotoUpload({ ticketId, photoType, onUploaded }: Props) {
       qc.invalidateQueries({ queryKey: ['tickets'] });
       onUploaded?.(res.data.data.photo.url);
     } catch (err: unknown) {
-      const axiosMsg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      const msg = axiosMsg ?? (err instanceof Error ? err.message : 'Upload failed');
-      setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
+      setError(extractApiError(err).message);
     } finally {
       setUploading(false);
     }

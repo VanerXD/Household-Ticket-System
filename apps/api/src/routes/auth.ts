@@ -19,7 +19,7 @@ const loginSchema = z.object({
 router.post('/login', async (req: Request, res: Response): Promise<void> => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ success: false, error: parsed.error.flatten() });
+    res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
     return;
   }
 
@@ -27,13 +27,13 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
 
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) {
-    res.status(401).json({ success: false, error: 'Invalid credentials' });
+    res.status(401).json({ success: false, error: { code: 4010, message: 'Invalid credentials' } });
     return;
   }
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
-    res.status(401).json({ success: false, error: 'Invalid credentials' });
+    res.status(401).json({ success: false, error: { code: 4010, message: 'Invalid credentials' } });
     return;
   }
 
@@ -102,7 +102,7 @@ router.get('/me', authenticate, async (req: Request, res: Response): Promise<voi
   });
 
   if (!user) {
-    res.status(404).json({ success: false, error: 'User not found' });
+    res.status(404).json({ success: false, error: { code: 4004, message: 'User not found' } });
     return;
   }
 

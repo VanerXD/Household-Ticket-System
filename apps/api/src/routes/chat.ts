@@ -24,7 +24,7 @@ const chatSchema = z.object({
 router.post('/message', authenticate, async (req: Request, res: Response): Promise<void> => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ success: false, error: parsed.error.flatten() });
+    res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
     return;
   }
 
@@ -40,7 +40,7 @@ router.post('/message', authenticate, async (req: Request, res: Response): Promi
     res.json({ success: true, data: result });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Chat processing failed';
-    res.status(500).json({ success: false, error: message });
+    res.status(500).json({ success: false, error: { code: 5001, message } });
   }
 });
 

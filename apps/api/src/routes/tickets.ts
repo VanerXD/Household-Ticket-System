@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
 import { authenticate } from '../middleware/auth';
@@ -13,6 +13,7 @@ import {
   TicketTransitionError,
   TicketEditError,
 } from '../services/ticketService';
+import { AppError, ErrorCode } from '../errors/AppError';
 import { prisma } from '../lib/prisma';
 import type { TicketStatus, Severity } from '@prisma/client';
 
@@ -66,7 +67,7 @@ router.get('/:id', authenticate, async (req: Request, res: Response): Promise<vo
   const ticket = await getTicketById(req.params.id, req.user.sub, req.user.role);
 
   if (!ticket) {
-    res.status(404).json({ success: false, error: 'Ticket not found' });
+    res.status(404).json({ success: false, error: { code: 4004, message: 'Ticket not found' } });
     return;
   }
 
@@ -104,7 +105,7 @@ router.get(
 router.post('/', authenticate, async (req: Request, res: Response): Promise<void> => {
   const parsed = createTicketSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ success: false, error: parsed.error.flatten() });
+    res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
     return;
   }
 
@@ -119,7 +120,7 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
     res.status(201).json({ success: true, data: { ticket } });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to create ticket';
-    res.status(400).json({ success: false, error: message });
+    res.status(400).json({ success: false, error: { code: 4001, message } });
   }
 });
 
@@ -132,7 +133,7 @@ router.delete(
     const { id } = req.params;
     const ticket = await prisma.ticket.findUnique({ where: { id } });
     if (!ticket) {
-      res.status(404).json({ success: false, error: 'Ticket not found' });
+      res.status(404).json({ success: false, error: { code: 4004, message: 'Ticket not found' } });
       return;
     }
     // Delete dependents first (no cascade on audit log by design)
@@ -170,7 +171,7 @@ const editTicketSchema = z.object({
 router.patch('/:id', authenticate, async (req: Request, res: Response): Promise<void> => {
   const parsed = editTicketSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ success: false, error: parsed.error.flatten() });
+    res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
     return;
   }
 
@@ -190,11 +191,11 @@ router.patch('/:id', authenticate, async (req: Request, res: Response): Promise<
     res.json({ success: true, data: { ticket } });
   } catch (err) {
     if (err instanceof TicketEditError) {
-      res.status(403).json({ success: false, error: err.message });
+      res.status(403).json({ success: false, error: { code: 4003, message: err.message } });
       return;
     }
     const message = err instanceof Error ? err.message : 'Edit failed';
-    res.status(400).json({ success: false, error: message });
+    res.status(400).json({ success: false, error: { code: 4001, message } });
   }
 });
 
@@ -202,7 +203,7 @@ router.patch('/:id', authenticate, async (req: Request, res: Response): Promise<
 router.patch('/:id/status', authenticate, async (req: Request, res: Response): Promise<void> => {
   const parsed = transitionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ success: false, error: parsed.error.flatten() });
+    res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
     return;
   }
 
@@ -218,11 +219,11 @@ router.patch('/:id/status', authenticate, async (req: Request, res: Response): P
     res.json({ success: true, data: { ticket } });
   } catch (err) {
     if (err instanceof TicketTransitionError) {
-      res.status(422).json({ success: false, error: err.message });
+      res.status(422).json({ success: false, error: { code: 4221, message: err.message } });
       return;
     }
     const message = err instanceof Error ? err.message : 'Transition failed';
-    res.status(400).json({ success: false, error: message });
+    res.status(400).json({ success: false, error: { code: 4001, message } });
   }
 });
 
@@ -233,13 +234,13 @@ router.post(
   audioUpload.single('audio'),
   async (req: Request, res: Response): Promise<void> => {
     if (!req.file) {
-      res.status(400).json({ success: false, error: 'No audio file provided' });
+      res.status(400).json({ success: false, error: { code: 4001, message: 'No audio file provided' } });
       return;
     }
 
     const ticket = await prisma.ticket.findUnique({ where: { id: req.params.id } });
     if (!ticket) {
-      res.status(404).json({ success: false, error: 'Ticket not found' });
+      res.status(404).json({ success: false, error: { code: 4004, message: 'Ticket not found' } });
       return;
     }
 

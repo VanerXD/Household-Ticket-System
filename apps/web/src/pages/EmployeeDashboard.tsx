@@ -10,6 +10,7 @@ import { InterruptAlert } from '../components/InterruptAlert';
 import { PhotoUpload } from '../components/PhotoUpload';
 import type { Ticket } from '../hooks/useTickets';
 import { formatTimeRemaining, formatDate } from '../lib/time';
+import { extractApiError } from '../lib/errors';
 
 const AREA_ICONS: Record<string, string> = {
   kitchen: '🍳',
@@ -166,8 +167,7 @@ function EmployeeTicketModal({ ticket: listTicket, onClose }: { ticket: Ticket; 
     const doTransition = () => transition.mutate({ id: ticket.id, status }, {
       onSuccess: () => onClose(),
       onError: (err: unknown) => {
-        const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-        setTransitionError(typeof msg === 'string' ? msg : 'Failed to update. Try again.');
+        setTransitionError(extractApiError(err).message);
       },
     });
 
@@ -512,7 +512,7 @@ function CreateTicketModal({ onClose }: { onClose: () => void }) {
             onClose();
           }
         },
-        onError: () => setError('Failed to submit. Please try again.'),
+        onError: (err: unknown) => setError(extractApiError(err).message),
       }
     );
   }

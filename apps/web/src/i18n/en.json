@@ -85,5 +85,14 @@
   "interrupt": {
     "title": "URGENT TASK",
     "acknowledge": "I Understand"
+  },
+  "errors": {
+    "4001": "Validation failed. Please check your input.",
+    "4010": "Authentication required. Please log in.",
+    "4003": "You do not have permission to perform this action.",
+    "4004": "The requested resource was not found.",
+    "4221": "This action is not allowed.",
+    "5001": "An unexpected error occurred. Please try again.",
+    "unknown": "Something went wrong. Please try again."
   }
 }

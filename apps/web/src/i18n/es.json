@@ -85,5 +85,14 @@
   "interrupt": {
     "title": "TAREA URGENTE",
     "acknowledge": "Entendido"
+  },
+  "errors": {
+    "4001": "Error de validacion. Revise los datos ingresados.",
+    "4010": "Autenticacion requerida. Inicie sesion.",
+    "4003": "No tiene permiso para realizar esta accion.",
+    "4004": "El recurso solicitado no fue encontrado.",
+    "4221": "Esta accion no esta permitida.",
+    "5001": "Ocurrio un error inesperado. Intente de nuevo.",
+    "unknown": "Algo salio mal. Intente de nuevo."
   }
 }

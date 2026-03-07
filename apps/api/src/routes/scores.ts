@@ -13,7 +13,7 @@ router.get('/:userId', authenticate, async (req: Request, res: Response): Promis
 
   // Employees can only see their own scores
   if (req.user.role === 'employee' && req.user.sub !== userId) {
-    res.status(403).json({ success: false, error: 'You can only view your own scores' });
+    res.status(403).json({ success: false, error: { code: 4003, message: 'You can only view your own scores' } });
     return;
   }
 
@@ -66,7 +66,7 @@ router.post(
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.flatten() });
+      res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
       return;
     }
 

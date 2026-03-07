@@ -15,6 +15,7 @@ import reportsRouter from './routes/reports';
 import chatRouter from './routes/chat';
 import { startRecurringCron } from './jobs/recurringCron';
 import { startTokenCleanupCron } from './jobs/tokenCleanupCron';
+import { errorHandler } from './middleware/errorHandler';
 
 const app = express();
 
@@ -45,10 +46,7 @@ app.get('/health', (_req, res) => {
 
 // ─── Error handler ────────────────────────────────────────────────────────────
 
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error(err.stack);
-  res.status(500).json({ success: false, error: 'Internal server error' });
-});
+app.use(errorHandler);
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 

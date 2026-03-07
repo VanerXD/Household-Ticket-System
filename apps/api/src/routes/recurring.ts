@@ -40,7 +40,7 @@ router.post(
   async (req: Request, res: Response): Promise<void> => {
     const parsed = createTemplateSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: parsed.error.flatten() });
+      res.status(400).json({ success: false, error: { code: 4001, message: 'Validation failed', details: parsed.error.flatten() } });
       return;
     }
 
@@ -75,7 +75,7 @@ router.patch(
   async (req: Request, res: Response): Promise<void> => {
     const { checked } = req.body;
     if (typeof checked !== 'boolean') {
-      res.status(400).json({ success: false, error: 'checked must be boolean' });
+      res.status(400).json({ success: false, error: { code: 4001, message: 'checked must be boolean' } });
       return;
     }
     const item = await toggleChecklistItem(req.params.itemId, checked);

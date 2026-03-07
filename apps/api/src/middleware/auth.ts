@@ -32,7 +32,7 @@ export async function authenticate(
       req.headers.authorization?.replace('Bearer ', '');
 
     if (!token) {
-      res.status(401).json({ success: false, error: 'Authentication required' });
+      res.status(401).json({ success: false, error: { code: 4010, message: 'Authentication required' } });
       return;
     }
 
@@ -44,7 +44,7 @@ export async function authenticate(
     });
 
     if (revoked) {
-      res.status(401).json({ success: false, error: 'Token has been revoked' });
+      res.status(401).json({ success: false, error: { code: 4010, message: 'Token has been revoked' } });
       return;
     }
 
@@ -52,11 +52,11 @@ export async function authenticate(
     next();
   } catch (err) {
     if (err instanceof jwt.JsonWebTokenError) {
-      res.status(401).json({ success: false, error: 'Invalid token' });
+      res.status(401).json({ success: false, error: { code: 4010, message: 'Invalid token' } });
       return;
     }
     if (err instanceof jwt.TokenExpiredError) {
-      res.status(401).json({ success: false, error: 'Token expired' });
+      res.status(401).json({ success: false, error: { code: 4010, message: 'Token expired' } });
       return;
     }
     next(err);
