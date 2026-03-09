@@ -571,6 +571,7 @@ export function AuthorityDashboard() {
           ...rest,
           assignedUserId: rest.assignedUserId || undefined,
           dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
+          checklistItems: checklistItems.length > 0 ? checklistItems : undefined,
         },
         { onSuccess: done }
       );
@@ -1065,7 +1066,7 @@ export function AuthorityDashboard() {
                 <input
                   type="checkbox"
                   checked={form.isRecurring}
-                  onChange={(e) => { setForm({ ...form, isRecurring: e.target.checked, dueAt: '' }); setChecklistItems([]); }}
+                  onChange={(e) => { setForm({ ...form, isRecurring: e.target.checked, dueAt: '' }); }}
                   className="rounded"
                 />
                 <span>🔄 Recurring task <span className="text-gray-400 font-normal">(auto-generates on schedule)</span></span>
@@ -1098,56 +1099,6 @@ export function AuthorityDashboard() {
                       {form.frequency === 'monthly' && 'A new task is created on the 1st of each month'}
                     </p>
                   </div>
-
-                  {/* Checklist editor */}
-                  <div>
-                    <label className="block text-xs font-medium text-blue-800 mb-1">
-                      Checklist <span className="font-normal text-blue-600">({checklistItems.length} items — employee must check all before submitting)</span>
-                    </label>
-                    {checklistItems.length > 0 && (
-                      <ul className="space-y-1 mb-2">
-                        {checklistItems.map((item, idx) => (
-                          <li key={idx} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 border border-blue-100">
-                            <span className="text-xs text-blue-400 w-4">{idx + 1}.</span>
-                            <span className="flex-1 text-sm text-gray-800">{item}</span>
-                            <button
-                              type="button"
-                              onClick={() => setChecklistItems((prev) => prev.filter((_, i) => i !== idx))}
-                              className="text-gray-300 hover:text-red-500 text-base leading-none"
-                            >
-                              ✕
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={form.checklistDraft}
-                        onChange={(e) => setForm({ ...form, checklistDraft: e.target.value })}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            const val = form.checklistDraft.trim();
-                            if (val) { setChecklistItems((prev) => [...prev, val]); setForm({ ...form, checklistDraft: '' }); }
-                          }
-                        }}
-                        placeholder="Add checklist item…"
-                        className="flex-1 border border-blue-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const val = form.checklistDraft.trim();
-                          if (val) { setChecklistItems((prev) => [...prev, val]); setForm({ ...form, checklistDraft: '' }); }
-                        }}
-                        className="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700"
-                      >
-                        Add
-                      </button>
-                    </div>
-                  </div>
                 </div>
               ) : (
                 <div>
@@ -1160,6 +1111,57 @@ export function AuthorityDashboard() {
                   />
                 </div>
               )}
+
+              {/* Checklist editor — available for both recurring and single tickets */}
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  Checklist <span className="font-normal text-blue-600">({checklistItems.length} items{checklistItems.length > 0 ? ' — employee must check all before submitting' : ''})</span>
+                </label>
+                {checklistItems.length > 0 && (
+                  <ul className="space-y-1 mb-2">
+                    {checklistItems.map((item, idx) => (
+                      <li key={idx} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 border border-gray-200">
+                        <span className="text-xs text-gray-400 w-4">{idx + 1}.</span>
+                        <span className="flex-1 text-sm text-gray-800">{item}</span>
+                        <button
+                          type="button"
+                          onClick={() => setChecklistItems((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-gray-300 hover:text-red-500 text-base leading-none"
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={form.checklistDraft}
+                    onChange={(e) => setForm({ ...form, checklistDraft: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = form.checklistDraft.trim();
+                        if (val) { setChecklistItems((prev) => [...prev, val]); setForm({ ...form, checklistDraft: '' }); }
+                      }
+                    }}
+                    placeholder="Add checklist item…"
+                    className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = form.checklistDraft.trim();
+                      if (val) { setChecklistItems((prev) => [...prev, val]); setForm({ ...form, checklistDraft: '' }); }
+                    }}
+                    className="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"

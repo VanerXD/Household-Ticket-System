@@ -39,6 +39,7 @@ const createTicketSchema = z.object({
   isInspection: z.boolean().default(false),
   assignedUserId: z.string().optional(),
   dueAt: z.string().datetime().optional(),
+  checklistItems: z.array(z.string().min(1)).optional(),
 });
 
 const transitionSchema = z.object({
@@ -109,11 +110,13 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
   }
 
   try {
+    const { checklistItems, ...ticketData } = parsed.data;
     const ticket = await createTicket({
-      ...parsed.data,
-      dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : undefined,
+      ...ticketData,
+      dueAt: ticketData.dueAt ? new Date(ticketData.dueAt) : undefined,
       createdById: req.user.sub,
       creatorRole: req.user.role,
+      checklistItems,
     });
 
     res.status(201).json({ success: true, data: { ticket } });

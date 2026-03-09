@@ -169,6 +169,7 @@ export function useCreateTicket() {
       isInspection?: boolean;
       assignedUserId?: string;
       dueAt?: string;
+      checklistItems?: string[];
     }) => {
       const res = await client.post('/tickets', data);
       return res.data.data.ticket;

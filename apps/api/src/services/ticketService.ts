@@ -19,6 +19,7 @@ export interface CreateTicketInput {
   dueAt?: Date;
   createdById: string;
   creatorRole: string;
+  checklistItems?: string[];
 }
 
 export interface TransitionTicketInput {
@@ -45,6 +46,7 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
     dueAt,
     createdById,
     creatorRole,
+    checklistItems,
   } = input;
 
   // immediate_interrupt tickets can only be created by mother or father
@@ -112,6 +114,17 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
       dueAt,
     },
   });
+
+  // Create checklist items for the ticket (if provided)
+  if (checklistItems && checklistItems.length > 0) {
+    await (prisma as any).ticketChecklistItem.createMany({
+      data: checklistItems.map((text, idx) => ({
+        ticketId: ticket.id,
+        text,
+        order: idx,
+      })),
+    });
+  }
 
   // Initial audit log entry
   await prisma.ticketAuditLog.create({
